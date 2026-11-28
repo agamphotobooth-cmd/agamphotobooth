@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
-import { Wifi, Camera, FolderOpen, RefreshCw, Copy, Check, Loader2, Globe } from 'lucide-react';
+import { Wifi, Camera, FolderOpen, RefreshCw, Check, Loader2, Globe } from 'lucide-react';
 import { getBridgeUrl, setBridgeUrl, DEFAULT_BRIDGE_URL } from '../lib/bridgeUrl';
 
 export default function CameraDropdown({
@@ -15,7 +15,6 @@ export default function CameraDropdown({
   const [bridgeOnline, setBridgeOnline] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [connectingId, setConnectingId] = useState(null);
-  const [copiedCmd, setCopiedCmd] = useState(false);
   const [error, setError] = useState('');
 
   const [showUrlEdit, setShowUrlEdit] = useState(false);
@@ -148,12 +147,6 @@ export default function CameraDropdown({
     }
   };
 
-  const handleCopyCmd = async () => {
-    await navigator.clipboard.writeText('node apps/dslr-bridge/bridge.js');
-    setCopiedCmd(true);
-    setTimeout(() => setCopiedCmd(false), 2000);
-  };
-
   const cameras = status?.cameras || [];
   const currentUrl = getBridgeUrl();
   const isRemote = currentUrl !== DEFAULT_BRIDGE_URL;
@@ -234,22 +227,12 @@ export default function CameraDropdown({
       {/* Body */}
       <div className="p-2.5 max-h-72 overflow-y-auto space-y-1.5">
         {!bridgeOnline ? (
-          <div className="p-2.5 rounded-lg bg-[#18181B] border border-zinc-800 space-y-2.5">
-            <div className="text-xs text-zinc-300">
-              Start the bridge on your laptop (or click the globe icon above to paste a Cloudflare Tunnel URL):
+          <div className="p-3 rounded-lg bg-[#18181B] border border-zinc-800 space-y-1.5">
+            <div className="text-xs font-medium text-zinc-200">
+              Camera Bridge Offline
             </div>
-            <div className="flex items-center gap-1.5">
-              <code className="flex-1 rounded bg-[#09090B] border border-zinc-800 px-2.5 py-1.5 text-[11px] font-mono text-amber-400 truncate">
-                node apps/dslr-bridge/bridge.js
-              </code>
-              <button
-                type="button"
-                onClick={handleCopyCmd}
-                className="h-7 px-2.5 rounded bg-[#09090B] hover:bg-zinc-800 border border-zinc-800 text-[11px] text-zinc-200 inline-flex items-center gap-1 shrink-0"
-              >
-                {copiedCmd ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
-                {copiedCmd ? 'Copied' : 'Copy'}
-              </button>
+            <div className="text-[11px] text-zinc-400 leading-relaxed">
+              Open <span className="text-zinc-200 font-medium">AGAM Bridge</span> on your laptop or click the globe icon above to connect via a remote Bridge URL.
             </div>
           </div>
         ) : (

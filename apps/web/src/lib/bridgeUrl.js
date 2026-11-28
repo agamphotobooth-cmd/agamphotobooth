@@ -1,5 +1,7 @@
 const STORAGE_KEY = 'agam_bridge_url';
-export const DEFAULT_BRIDGE_URL = 'http://127.0.0.1:4321';
+export const DEFAULT_BRIDGE_URL = (
+  import.meta.env.VITE_BRIDGE_URL || 'http://127.0.0.1:4321'
+).replace(/\/$/, '');
 
 export function getBridgeUrl() {
   try {
