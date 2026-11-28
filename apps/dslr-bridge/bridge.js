@@ -74,20 +74,8 @@ let browserAccessToken = null;
 let cachedEnvToken = null;
 let envTokenExpiresAt = 0;
 
-// Registry of available cameras/sources
-const cameras = new Map([
-  [
-    'hot-folder',
-    {
-      id: 'hot-folder',
-      name: 'USB / Hot Folder',
-      type: 'hot_folder',
-      detail: 'bridge/incoming/',
-      status: 'ready',
-      lastSeenAt: Date.now(),
-    },
-  ],
-]);
+// Registry of real-time detected Wi-Fi DSLR cameras only
+const cameras = new Map();
 
 async function getAccessToken() {
   if (browserAccessToken) return browserAccessToken;
@@ -571,3 +559,6 @@ console.log('====================================================');
 startFtpServer();
 startControlServer();
 scanWifiCameras();
+setInterval(() => {
+  scanWifiCameras();
+}, 6000);

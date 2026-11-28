@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
-import { Wifi, Camera, FolderOpen, RefreshCw, Check, Loader2, Globe } from 'lucide-react';
+import { Wifi, Camera, RefreshCw, Check, Loader2, Globe } from 'lucide-react';
 import { getBridgeUrl, setBridgeUrl, DEFAULT_BRIDGE_URL } from '../lib/bridgeUrl';
 
 export default function CameraDropdown({
@@ -235,6 +235,17 @@ export default function CameraDropdown({
               Open <span className="text-zinc-200 font-medium">AGAM Bridge</span> on your laptop or click the globe icon above to connect via a remote Bridge URL.
             </div>
           </div>
+        ) : cameras.length === 0 ? (
+          <div className="p-3.5 rounded-lg bg-[#18181B] border border-zinc-800 text-center space-y-1.5">
+            <div className="text-xs font-medium text-zinc-200">No Wi-Fi DSLR Found</div>
+            <div className="text-[11px] text-zinc-400 leading-relaxed">
+              Turn on your camera&apos;s Wi-Fi (CCAPI or FTP to{' '}
+              <span className="font-mono text-zinc-300">
+                {status?.lanIp}:{status?.ftpPort}
+              </span>
+              ) and click Scan again.
+            </div>
+          </div>
         ) : (
           cameras.map((cam) => {
             const isConnectedHere =
@@ -242,7 +253,6 @@ export default function CameraDropdown({
               status?.activeEventId === event.id &&
               status?.activeCameraId === cam.id;
             const isConnecting = connectingId === cam.id;
-            const Icon = cam.type === 'hot_folder' ? FolderOpen : Camera;
 
             return (
               <button
@@ -260,11 +270,7 @@ export default function CameraDropdown({
               >
                 <div className="flex items-center gap-2.5 min-w-0">
                   <div className="w-8 h-8 rounded-lg bg-[#18181B] border border-zinc-800 flex items-center justify-center shrink-0">
-                    {cam.type === 'hot_folder' ? (
-                      <Icon className="w-4 h-4 text-amber-500" />
-                    ) : (
-                      <Wifi className="w-4 h-4 text-amber-500" />
-                    )}
+                    <Wifi className="w-4 h-4 text-amber-500" />
                   </div>
                   <div className="min-w-0">
                     <div className="text-xs sm:text-[13px] font-medium text-zinc-100 truncate">
