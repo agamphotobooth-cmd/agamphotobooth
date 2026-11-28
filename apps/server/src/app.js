@@ -1,0 +1,452 @@
+import crypto from 'node:crypto';
+import express from 'express';
+import cors from 'cors';
+import { createRequireAuth } from './middleware/requireAuth.js';
+import { supabaseAdmin } from './supabase.js';
+
+const MAX_PHOTO_BYTES = 3 * 1024 * 1024; // 3 MB hard limit
+const ALLOWED_MIME_EXT = {
+  'image/jpeg': 'jpg',
+  'image/jpg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+};
+
+function sanitizeStudioName(raw, fallback = 'My Wedding Studio') {
+  if (typeof raw !== 'string') return fallback;
+  const trimmed = raw.trim();
+  if (!trimmed) return fallback;
+  return trimmed.slice(0, 80);
+}
+
+function makeEventSlug(title, functionType) {
+  const base = `${title}-${functionType}`
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 42);
+  const suffix = crypto.randomBytes(2).toString('hex');
+  return `${base || 'event'}-${suffix}`;
+}
+
+export function createApp(clientOverride) {
+  const app = express();
+  const db = clientOverride === undefined ? supabaseAdmin : clientOverride;
+  const requireAuth = createRequireAuth(clientOverride);
+
+  const allowedOrigins = (process.env.FRONTEND_URL || 'http://localhost:5173')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  app.use(
+    cors({
+      origin: (origin, cb) => {
+        if (!origin || allowedOrigins.includes(origin) || origin.endsWith('.vercel.app')) {
+          return cb(null, true);
+        }
+        return cb(new Error('Not allowed by CORS'));
+      },
+      credentials: true,
+    })
+  );
+
+  app.use(express.json());
+
+  app.get('/api/health', (_req, res) => {
+    res.json({ ok: true, service: 'agam-backend', timestamp: new Date().toISOString() });
+  });
+
+  app.get('/api/dashboard', requireAuth, async (req, res) => {
+    const user = req.user;
+    const fallbackStudio = sanitizeStudioName(user.user_metadata?.studio_name);
+
+    let { data: profile, error } = await db
+      .from('profiles')
+      .select('id, email, studio_name, created_at')
+      .eq('id', user.id)
+      .maybeSingle();
+
+    if (error) {
+      return res.status(500).json({ error: error.message });
+    }
+
+    if (!profile) {
+      const { data: inserted, error: insertErr } = await db
+        .from('profiles')
+        .insert({
+          id: user.id,
+          email: user.email || '',
+          studio_name: fallbackStudio,
+        })
+        .select('id, email, studio_name, created_at')
+        .single();
+
+      if (insertErr) {
+        return res.status(500).json({ error: insertErr.message });
+      }
+      profile = inserted;
+    }
+
+    let { data: roleRow, error: roleErr } = await db
+      .from('user_roles')
+      .select('role')
+      .eq('user_id', user.id)
+      .maybeSingle();
+
+    if (roleErr) {
+      return res.status(500).json({ error: roleErr.message });
+    }
+
+    if (!roleRow) {
+      const { data: insertedRole, error: insertRoleErr } = await db
+        .from('user_roles')
+        .insert({ user_id: user.id, role: 'studio_owner' })
+        .select('role')
+        .single();
+
+      if (insertRoleErr) {
+        return res.status(500).json({ error: insertRoleErr.message });
+      }
+      roleRow = insertedRole;
+    }
+
+    return res.json({
+      user: {
+        id: user.id,
+        email: user.email,
+        emailConfirmedAt: user.email_confirmed_at,
+      },
+      profile: {
+        ...profile,
+        role: roleRow.role,
+      },
+    });
+  });
+
+  app.patch('/api/profile', requireAuth, async (req, res) => {
+    const rawName = req.body?.studio_name;
+    const studioName = typeof rawName === 'string' ? rawName.trim() : '';
+
+    if (!studioName || studioName.length > 80) {
+      return res.status(400).json({ error: 'Studio name must be between 1 and 80 characters.' });
+    }
+
+    const { data: profile, error } = await db
+      .from('profiles')
+      .update({ studio_name: studioName, updated_at: new Date().toISOString() })
+      .eq('id', req.user.id)
+      .select('id, email, studio_name, created_at')
+      .single();
+
+    if (error) {
+      return res.status(500).json({ error: error.message });
+    }
+
+    const { data: roleRow } = await db
+      .from('user_roles')
+      .select('role')
+      .eq('user_id', req.user.id)
+      .maybeSingle();
+
+    return res.json({
+      profile: {
+        ...profile,
+        role: roleRow?.role || 'studio_owner',
+      },
+    });
+  });
+
+  // --- EVENTS API ---
+
+  app.get('/api/events', requireAuth, async (req, res) => {
+    const { data, error } = await db
+      .from('events')
+      .select('id, title, function_type, event_date, venue, slug, photo_count, created_at')
+      .eq('user_id', req.user.id)
+      .order('event_date', { ascending: false })
+      .order('created_at', { ascending: false });
+
+    if (error) {
+      return res.status(500).json({ error: error.message });
+    }
+
+    return res.json({ events: data || [] });
+  });
+
+  app.post('/api/events', requireAuth, async (req, res) => {
+    const title = typeof req.body?.title === 'string' ? req.body.title.trim() : '';
+    const functionTypeRaw =
+      typeof req.body?.function_type === 'string' ? req.body.function_type.trim() : '';
+    const functionType = (functionTypeRaw || 'Reception').slice(0, 50);
+    const eventDate = typeof req.body?.event_date === 'string' ? req.body.event_date.trim() : '';
+    const venue = typeof req.body?.venue === 'string' ? req.body.venue.trim().slice(0, 120) : '';
+    const rawPin = typeof req.body?.guest_pin === 'string' ? req.body.guest_pin.trim() : '';
+
+    if (!title || title.length > 100) {
+      return res.status(400).json({ error: 'Event name must be between 1 and 100 characters.' });
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(eventDate)) {
+      return res.status(400).json({ error: 'Valid event date (YYYY-MM-DD) is required.' });
+    }
+    if (rawPin && !/^\d{4}$/.test(rawPin)) {
+      return res.status(400).json({ error: 'Guest PIN must be exactly 4 digits or left blank.' });
+    }
+
+    const slug = makeEventSlug(title, functionType);
+
+    const { data, error } = await db
+      .from('events')
+      .insert({
+        user_id: req.user.id,
+        title,
+        function_type: functionType,
+        event_date: eventDate,
+        venue,
+        slug,
+        guest_pin: rawPin || null,
+      })
+      .select('id, title, function_type, event_date, venue, slug, photo_count, created_at')
+      .single();
+
+    if (error) {
+      return res.status(500).json({ error: error.message });
+    }
+
+    return res.status(201).json({ event: data });
+  });
+
+  app.delete('/api/events', requireAuth, async (req, res) => {
+    const eventId = typeof req.query?.id === 'string' ? req.query.id.trim() : '';
+    if (!eventId) {
+      return res.status(400).json({ error: 'Event id query parameter is required.' });
+    }
+
+    const { data, error } = await db
+      .from('events')
+      .delete()
+      .eq('id', eventId)
+      .eq('user_id', req.user.id)
+      .select('id')
+      .maybeSingle();
+
+    if (error) {
+      return res.status(500).json({ error: error.message });
+    }
+    if (!data) {
+      return res.status(404).json({ error: 'Event not found.' });
+    }
+
+    return res.json({ deletedId: data.id });
+  });
+
+  // --- STUDIO PHOTOS API (Authenticated Owner) ---
+
+  async function syncEventPhotoCount(eventId) {
+    const { data: rows } = await db
+      .from('photos')
+      .select('id')
+      .eq('event_id', eventId);
+    const count = Array.isArray(rows) ? rows.length : 0;
+    await db.from('events').update({ photo_count: count }).eq('id', eventId);
+  }
+
+  app.get('/api/photos', requireAuth, async (req, res) => {
+    const eventId = typeof req.query?.eventId === 'string' ? req.query.eventId.trim() : '';
+    if (!eventId) {
+      return res.status(400).json({ error: 'eventId query parameter is required.' });
+    }
+
+    const { data: event, error: eventErr } = await db
+      .from('events')
+      .select('id, title, function_type, event_date, venue, slug, photo_count')
+      .eq('id', eventId)
+      .eq('user_id', req.user.id)
+      .maybeSingle();
+
+    if (eventErr) return res.status(500).json({ error: eventErr.message });
+    if (!event) return res.status(404).json({ error: 'Event not found.' });
+
+    const { data: photos, error: photosErr } = await db
+      .from('photos')
+      .select('id, event_id, public_url, is_hidden, file_size, created_at')
+      .eq('event_id', eventId)
+      .eq('user_id', req.user.id)
+      .order('created_at', { ascending: false });
+
+    if (photosErr) return res.status(500).json({ error: photosErr.message });
+
+    return res.json({ event, photos: photos || [] });
+  });
+
+  app.post('/api/photos', requireAuth, async (req, res) => {
+    const action = req.body?.action;
+    const eventId = typeof req.body?.eventId === 'string' ? req.body.eventId.trim() : '';
+
+    if (!eventId) {
+      return res.status(400).json({ error: 'eventId is required.' });
+    }
+
+    // Verify authenticated user owns the target event
+    const { data: event, error: eventErr } = await db
+      .from('events')
+      .select('id')
+      .eq('id', eventId)
+      .eq('user_id', req.user.id)
+      .maybeSingle();
+
+    if (eventErr) return res.status(500).json({ error: eventErr.message });
+    if (!event) return res.status(404).json({ error: 'Event not found.' });
+
+    if (action === 'sign') {
+      const mimeType = typeof req.body?.mimeType === 'string' ? req.body.mimeType.toLowerCase() : '';
+      const fileSize = Number(req.body?.fileSize || 0);
+      const ext = ALLOWED_MIME_EXT[mimeType];
+
+      if (!ext) {
+        return res.status(400).json({ error: 'Only JPEG, PNG, and WebP images are allowed.' });
+      }
+      if (!Number.isFinite(fileSize) || fileSize <= 0 || fileSize > MAX_PHOTO_BYTES) {
+        return res.status(400).json({ error: 'File size must be 3 MB or less.' });
+      }
+
+      const storagePath = `events/${eventId}/${crypto.randomUUID()}.${ext}`;
+      const { data: signed, error: signErr } = await db.storage
+        .from('photos')
+        .createSignedUploadUrl(storagePath);
+
+      if (signErr) {
+        return res.status(500).json({ error: signErr.message });
+      }
+
+      const { data: pub } = db.storage.from('photos').getPublicUrl(storagePath);
+
+      return res.json({
+        signedUrl: signed.signedUrl,
+        token: signed.token,
+        storagePath,
+        publicUrl: pub.publicUrl,
+      });
+    }
+
+    if (action === 'confirm') {
+      const storagePath = typeof req.body?.storagePath === 'string' ? req.body.storagePath.trim() : '';
+      const fileSize = Number(req.body?.fileSize || 0);
+
+      if (!storagePath.startsWith(`events/${eventId}/`)) {
+        return res.status(400).json({ error: 'Invalid storagePath for this event.' });
+      }
+      if (!Number.isFinite(fileSize) || fileSize <= 0 || fileSize > MAX_PHOTO_BYTES) {
+        return res.status(400).json({ error: 'File size must be 3 MB or less.' });
+      }
+
+      const { data: pub } = db.storage.from('photos').getPublicUrl(storagePath);
+
+      const { data: photo, error: insertErr } = await db
+        .from('photos')
+        .insert({
+          event_id: eventId,
+          user_id: req.user.id,
+          storage_path: storagePath,
+          public_url: pub.publicUrl,
+          file_size: Math.round(fileSize),
+        })
+        .select('id, event_id, public_url, is_hidden, file_size, created_at')
+        .single();
+
+      if (insertErr) return res.status(500).json({ error: insertErr.message });
+
+      await syncEventPhotoCount(eventId);
+      return res.status(201).json({ photo });
+    }
+
+    return res.status(400).json({ error: 'Invalid action. Expected "sign" or "confirm".' });
+  });
+
+  app.patch('/api/photos', requireAuth, async (req, res) => {
+    const photoId = typeof req.body?.photoId === 'string' ? req.body.photoId.trim() : '';
+    const isHidden = Boolean(req.body?.is_hidden);
+
+    if (!photoId) {
+      return res.status(400).json({ error: 'photoId is required.' });
+    }
+
+    const { data: photo, error } = await db
+      .from('photos')
+      .update({ is_hidden: isHidden })
+      .eq('id', photoId)
+      .eq('user_id', req.user.id)
+      .select('id, event_id, public_url, is_hidden, file_size, created_at')
+      .maybeSingle();
+
+    if (error) return res.status(500).json({ error: error.message });
+    if (!photo) return res.status(404).json({ error: 'Photo not found.' });
+
+    return res.json({ photo });
+  });
+
+  app.delete('/api/photos', requireAuth, async (req, res) => {
+    const photoId = typeof req.query?.id === 'string' ? req.query.id.trim() : '';
+    if (!photoId) {
+      return res.status(400).json({ error: 'Photo id query parameter is required.' });
+    }
+
+    const { data: deleted, error } = await db
+      .from('photos')
+      .delete()
+      .eq('id', photoId)
+      .eq('user_id', req.user.id)
+      .select('id, event_id, storage_path')
+      .maybeSingle();
+
+    if (error) return res.status(500).json({ error: error.message });
+    if (!deleted) return res.status(404).json({ error: 'Photo not found.' });
+
+    if (deleted.storage_path) {
+      await db.storage.from('photos').remove([deleted.storage_path]);
+    }
+    await syncEventPhotoCount(deleted.event_id);
+
+    return res.json({ deletedId: deleted.id });
+  });
+
+  // --- PUBLIC GUEST GALLERY API (No Login Required) ---
+
+  app.get('/api/gallery', async (req, res) => {
+    if (!db) {
+      return res.status(503).json({
+        error: 'Supabase is not configured on the backend.',
+      });
+    }
+
+    const slug = typeof req.query?.slug === 'string' ? req.query.slug.trim() : '';
+    if (!slug) {
+      return res.status(400).json({ error: 'slug query parameter is required.' });
+    }
+
+    const { data: event, error: eventErr } = await db
+      .from('events')
+      .select('id, title, function_type, event_date, venue, slug')
+      .eq('slug', slug)
+      .maybeSingle();
+
+    if (eventErr) return res.status(500).json({ error: eventErr.message });
+    if (!event) return res.status(404).json({ error: 'Gallery not found.' });
+
+    const { data: photos, error: photosErr } = await db
+      .from('photos')
+      .select('id, public_url, created_at')
+      .eq('event_id', event.id)
+      .eq('is_hidden', false)
+      .order('created_at', { ascending: false });
+
+    if (photosErr) return res.status(500).json({ error: photosErr.message });
+
+    return res.json({ event, photos: photos || [] });
+  });
+
+  return app;
+}
+
+const app = createApp();
+export default app;

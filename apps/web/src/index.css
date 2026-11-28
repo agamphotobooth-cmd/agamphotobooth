@@ -1,0 +1,61 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer utilities {
+  .studio-card-surface {
+    background-color: rgba(17, 17, 19, 0.9);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    border: 1px solid #27272a;
+    box-shadow: 0 20px 45px -15px rgba(0, 0, 0, 0.7);
+  }
+
+  .studio-primary-btn {
+    background-color: #f59e0b;
+    color: #09090b;
+  }
+
+  .studio-primary-btn:hover:not(:disabled) {
+    background-color: #fbbf24;
+  }
+}
+
+@keyframes studioBgBreatheMobile {
+  0%,
+  100% {
+    transform: scale(1.01);
+  }
+  50% {
+    transform: scale(1.03);
+  }
+}
+
+@keyframes studioBgBreathe {
+  0% {
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+  50% {
+    transform: scale(1.04) translate3d(-0.6%, -0.4%, 0);
+  }
+  100% {
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+}
+
+.animate-studio-bg {
+  animation: studioBgBreatheMobile 20s ease-in-out infinite;
+  will-change: transform;
+}
+
+@media (min-width: 768px) {
+  .animate-studio-bg {
+    animation: studioBgBreathe 24s ease-in-out infinite;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-studio-bg {
+    animation: none;
+  }
+}

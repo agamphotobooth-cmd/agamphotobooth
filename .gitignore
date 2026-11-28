@@ -1,0 +1,18 @@
+# Environment files (keep .env.example committed)
+.env
+.env.*
+!.env.example
+
+# Dependencies
+node_modules/
+
+# Build & deploy outputs
+dist/
+.vercel/
+
+# Local DSLR incoming photos
+apps/dslr-bridge/incoming/
+
+# OS & editor files
+.DS_Store
+Thumbs.db
