@@ -6,9 +6,12 @@ import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const INCOMING_DIR = path.join(__dirname, 'incoming');
-const ENV_PATH = path.join(__dirname, '.env');
+const baseDir =
+  typeof import.meta?.url === 'string'
+    ? path.dirname(fileURLToPath(import.meta.url))
+    : path.dirname(process.execPath);
+const INCOMING_DIR = path.join(baseDir, 'incoming');
+const ENV_PATH = path.join(baseDir, '.env');
 const MAX_BYTES = 3 * 1024 * 1024;
 const MIME_MAP = {
   '.jpg': 'image/jpeg',
