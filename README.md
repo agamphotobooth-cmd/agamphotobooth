@@ -1,4 +1,4 @@
-# AGAM — Wedding Studio & Live Gallery Platform
+# AGAM — Wedding Studio & Live Gallery Platform.
 
 Monorepo built with **React (Vite + Tailwind)**, **Node.js (Express)**, **Supabase (Auth + Postgres + Realtime + Storage)**, and **Vercel**.
 
