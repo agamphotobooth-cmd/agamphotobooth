@@ -4,7 +4,7 @@ import { Copy, Check, Wifi } from 'lucide-react';
 const FTP_HOST = import.meta.env.VITE_FTP_HOST || '191.215.48.135';
 const FTP_PORT = import.meta.env.VITE_FTP_PORT || '2121';
 
-function CopyRow({ label, value }) {
+function CopyRow({ label, value, placeholder = '—' }) {
   const [copied, setCopied] = useState(false);
 
   const handleCopy = async () => {
@@ -15,16 +15,22 @@ function CopyRow({ label, value }) {
   };
 
   return (
-    <div className="flex items-center justify-between gap-2 rounded-lg bg-[#18181B] border border-zinc-800 px-3 py-2">
-      <div className="min-w-0">
+    <div className="flex items-center justify-between gap-2.5 rounded-lg bg-[#18181B] border border-zinc-800 px-3 py-2">
+      <div className="min-w-0 flex-1">
         <div className="text-[10px] uppercase tracking-wider text-zinc-500">{label}</div>
-        <div className="text-xs font-mono text-zinc-100 truncate mt-0.5">{value || '—'}</div>
+        <div
+          className={`text-xs font-mono truncate mt-0.5 ${
+            value ? 'text-zinc-100' : 'text-zinc-500 italic'
+          }`}
+        >
+          {value || placeholder}
+        </div>
       </div>
       {value && (
         <button
           type="button"
           onClick={handleCopy}
-          className="h-7 px-2 rounded bg-[#09090B] hover:bg-zinc-800 border border-zinc-800 text-[11px] text-zinc-300 inline-flex items-center gap-1 shrink-0 transition"
+          className="h-7 px-2.5 rounded bg-[#09090B] hover:bg-zinc-800 border border-zinc-800 text-[11px] text-zinc-300 inline-flex items-center gap-1 shrink-0 transition"
         >
           {copied ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
           {copied ? 'Copied' : 'Copy'}
@@ -67,11 +73,11 @@ export default function CameraDropdown({ open, onClose, anchorRef, event }) {
   return (
     <div
       ref={panelRef}
-      className="absolute right-0 top-full mt-2.5 z-50 w-[310px] sm:w-[350px] rounded-xl bg-[#111113] border border-zinc-800 shadow-2xl text-zinc-100"
+      className="absolute right-0 top-full mt-2.5 z-50 w-[min(340px,calc(100vw-2rem))] sm:w-[390px] rounded-xl bg-[#111113] border border-zinc-800 shadow-2xl text-zinc-100"
     >
       {/* Top caret */}
       <div
-        className="hidden sm:block absolute -top-1.5 right-6 w-3 h-3 rotate-45 bg-[#111113] border-l border-t border-zinc-800"
+        className="hidden sm:block absolute -top-1.5 right-10 w-3 h-3 rotate-45 bg-[#111113] border-l border-t border-zinc-800"
         aria-hidden="true"
       />
 
@@ -91,15 +97,17 @@ export default function CameraDropdown({ open, onClose, anchorRef, event }) {
 
       {/* Credentials */}
       <div className="p-3 space-y-2">
-        <div className="grid grid-cols-3 gap-2">
-          <div className="col-span-2">
-            <CopyRow label="Host / Server" value={FTP_HOST} />
-          </div>
+        <div className="grid grid-cols-1 sm:grid-cols-[1fr_140px] gap-2">
+          <CopyRow label="Host / Server" value={FTP_HOST} />
           <CopyRow label="Port" value={FTP_PORT} />
         </div>
 
         <CopyRow label="FTP Username" value={event.ftp_username || event.slug} />
-        <CopyRow label="FTP Password" value={event.ftp_password || 'Not generated'} />
+        <CopyRow
+          label="FTP Password"
+          value={event.ftp_password || ''}
+          placeholder="Create a new event to generate"
+        />
 
         <div className="rounded-lg bg-[#18181B]/60 border border-zinc-800/80 px-3 py-2 text-[11px] text-zinc-400 leading-relaxed">
           Set <strong className="text-zinc-200">Passive Mode: ON</strong> and{' '}
