@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useCallback } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -23,7 +23,6 @@ import {
 } from '../lib/api';
 import { preparePhotoForUpload } from '../lib/imageCompress';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
-import { getBridgeUrl } from '../lib/bridgeUrl';
 import { CameraLoader } from '../components/BrandMark';
 import QrPreviewModal from '../components/QrPreviewModal';
 import CameraDropdown from '../components/CameraDropdown';
@@ -44,7 +43,6 @@ export default function EventGalleryPage() {
   const [uploadProgress, setUploadProgress] = useState('');
   const [qrOpen, setQrOpen] = useState(false);
   const [cameraModalOpen, setCameraModalOpen] = useState(false);
-  const [bridgeStatus, setBridgeStatus] = useState(null);
   const [lightboxPhoto, setLightboxPhoto] = useState(null);
 
   useEffect(() => {
@@ -52,21 +50,6 @@ export default function EventGalleryPage() {
       navigate('/', { replace: true });
     }
   }, [user, authLoading, navigate]);
-
-  const checkBridge = useCallback(async () => {
-    try {
-      const res = await fetch(`${getBridgeUrl()}/status`, { signal: AbortSignal.timeout(1500) });
-      if (!res.ok) return;
-      const data = await res.json();
-      setBridgeStatus(data);
-    } catch {
-      setBridgeStatus(null);
-    }
-  }, []);
-
-  useEffect(() => {
-    checkBridge();
-  }, [checkBridge]);
 
   useEffect(() => {
     if (!accessToken || !eventId) return;
@@ -205,9 +188,6 @@ export default function EventGalleryPage() {
     );
   }
 
-  const isCameraReceivingHere =
-    Boolean(bridgeStatus?.receiving) && bridgeStatus?.activeEventId === eventId;
-
   return (
     <div className="min-h-[100dvh] bg-[#09090B] text-zinc-100 flex flex-col">
       {/* Top Bar */}
@@ -248,17 +228,11 @@ export default function EventGalleryPage() {
                     ref={cameraBtnRef}
                     type="button"
                     onClick={() => setCameraModalOpen((o) => !o)}
-                    className={`h-10 px-3.5 sm:px-4 rounded-lg border text-xs sm:text-sm font-medium inline-flex items-center gap-2 transition ${
-                      isCameraReceivingHere
-                        ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
-                        : 'bg-[#18181B] hover:bg-zinc-800 border-zinc-800 text-zinc-200'
-                    }`}
-                    title="Connect Wi-Fi DSLR Camera"
+                    className="h-10 px-3.5 sm:px-4 rounded-lg bg-[#18181B] hover:bg-zinc-800 border border-zinc-800 text-xs sm:text-sm font-medium text-zinc-200 inline-flex items-center gap-2 transition"
+                    title="Cloud DSLR FTP Settings"
                   >
-                    <Wifi className={`w-4 h-4 ${isCameraReceivingHere ? 'text-emerald-400' : 'text-amber-500'}`} />
-                    <span className="hidden sm:inline">
-                      {isCameraReceivingHere ? 'Ready' : 'Camera'}
-                    </span>
+                    <Wifi className="w-4 h-4 text-amber-500" />
+                    <span className="hidden sm:inline">Camera</span>
                   </button>
 
                   <CameraDropdown
@@ -266,8 +240,6 @@ export default function EventGalleryPage() {
                     onClose={() => setCameraModalOpen(false)}
                     anchorRef={cameraBtnRef}
                     event={event}
-                    accessToken={accessToken}
-                    onStatusChange={setBridgeStatus}
                   />
                 </div>
 

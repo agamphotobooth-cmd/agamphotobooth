@@ -162,7 +162,7 @@ export function createApp(clientOverride) {
   app.get('/api/events', requireAuth, async (req, res) => {
     const { data, error } = await db
       .from('events')
-      .select('id, title, function_type, event_date, venue, slug, photo_count, created_at')
+      .select('id, title, function_type, event_date, venue, slug, ftp_username, ftp_password, photo_count, created_at')
       .eq('user_id', req.user.id)
       .order('event_date', { ascending: false })
       .order('created_at', { ascending: false });
@@ -194,6 +194,7 @@ export function createApp(clientOverride) {
     }
 
     const slug = makeEventSlug(title, functionType);
+    const ftpPassword = crypto.randomBytes(4).toString('hex');
 
     const { data, error } = await db
       .from('events')
@@ -204,9 +205,11 @@ export function createApp(clientOverride) {
         event_date: eventDate,
         venue,
         slug,
+        ftp_username: slug,
+        ftp_password: ftpPassword,
         guest_pin: rawPin || null,
       })
-      .select('id, title, function_type, event_date, venue, slug, photo_count, created_at')
+      .select('id, title, function_type, event_date, venue, slug, ftp_username, ftp_password, photo_count, created_at')
       .single();
 
     if (error) {
@@ -259,7 +262,7 @@ export function createApp(clientOverride) {
 
     const { data: event, error: eventErr } = await db
       .from('events')
-      .select('id, title, function_type, event_date, venue, slug, photo_count')
+      .select('id, title, function_type, event_date, venue, slug, ftp_username, ftp_password, photo_count')
       .eq('id', eventId)
       .eq('user_id', req.user.id)
       .maybeSingle();

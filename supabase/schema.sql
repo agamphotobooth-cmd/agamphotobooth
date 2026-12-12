@@ -41,12 +41,17 @@ create table if not exists public.events (
   event_date date not null,
   venue text not null default '',
   slug text not null unique,
+  ftp_username text,
+  ftp_password text,
   guest_pin text,
   photo_count integer not null default 0,
   created_at timestamptz not null default now(),
   constraint events_title_len check (char_length(btrim(title)) between 1 and 100),
   constraint events_pin_format check (guest_pin is null or guest_pin ~ '^[0-9]{4}$')
 );
+
+alter table public.events add column if not exists ftp_username text;
+alter table public.events add column if not exists ftp_password text;
 
 create index if not exists idx_events_user_id on public.events (user_id, event_date desc);
 
