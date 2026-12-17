@@ -128,7 +128,10 @@ const server = net.createServer((socket) => {
   let pendingStore = null;
 
   const send = (msg) => {
-    if (!socket.destroyed) socket.write(`${msg}\r\n`);
+    if (!socket.destroyed) {
+      console.log(`[FTP ->] ${msg}`);
+      socket.write(`${msg}\r\n`);
+    }
   };
 
   send('220 AGAM Cloud DSLR FTP Ready');
@@ -139,6 +142,7 @@ const server = net.createServer((socket) => {
       const spaceIdx = line.indexOf(' ');
       const cmd = (spaceIdx === -1 ? line : line.slice(0, spaceIdx)).toUpperCase();
       const arg = spaceIdx === -1 ? '' : line.slice(spaceIdx + 1).trim();
+      console.log(`[FTP <-] ${cmd}${cmd === 'PASS' ? ' ***' : arg ? ` ${arg}` : ''}`);
 
       switch (cmd) {
         case 'USER':
@@ -169,9 +173,17 @@ const server = net.createServer((socket) => {
           break;
         case 'CWD':
         case 'XCWD':
+        case 'CDUP':
+        case 'XCUP':
+          send('250 Directory successfully changed');
+          break;
         case 'MKD':
         case 'XMKD':
+          send(`257 "${arg || '/'}" created`);
+          break;
         case 'TYPE':
+        case 'MODE':
+        case 'STRU':
         case 'OPTS':
         case 'NOOP':
           send('200 OK');
@@ -179,6 +191,32 @@ const server = net.createServer((socket) => {
         case 'SIZE':
           send('550 File not found');
           break;
+        case 'LIST':
+        case 'NLST':
+        case 'MLSD': {
+          if (!authedEvent) {
+            send('530 Please login first');
+            break;
+          }
+          send('150 Opening ASCII mode data connection for file list');
+          const finishList = (dSock) => {
+            try {
+              dSock.end();
+            } catch {
+              // Ignore
+            }
+            try {
+              if (dataServer) dataServer.close();
+            } catch {
+              // Ignore
+            }
+            pasvSocket = null;
+            send('226 Transfer complete');
+          };
+          if (pasvSocket) finishList(pasvSocket);
+          else pendingStore = '__LIST__';
+          break;
+        }
         case 'PASV':
         case 'EPSV': {
           if (!authedEvent) {
@@ -193,10 +231,25 @@ const server = net.createServer((socket) => {
             }
           }
           pasvSocket = null;
+          pendingStore = null;
           const port = allocatePasvPort();
           dataServer = net.createServer((dSock) => {
             pasvSocket = dSock;
-            if (pendingStore) {
+            if (pendingStore === '__LIST__') {
+              pendingStore = null;
+              try {
+                dSock.end();
+              } catch {
+                // Ignore
+              }
+              try {
+                if (dataServer) dataServer.close();
+              } catch {
+                // Ignore
+              }
+              pasvSocket = null;
+              send('226 Transfer complete');
+            } else if (pendingStore) {
               handleStore(dSock, pendingStore);
               pendingStore = null;
             }
