@@ -32,7 +32,7 @@ create table if not exists public.user_roles (
   constraint user_roles_valid_role check (role in ('studio_owner', 'operator', 'super_admin'))
 );
 
--- 3. Events table (each studio user's separate events)
+-- 3. Events table (each studio user's separate events + AI Photo Booth Kiosk settings)
 create table if not exists public.events (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users(id) on delete cascade,
@@ -44,18 +44,29 @@ create table if not exists public.events (
   ftp_username text,
   ftp_password text,
   guest_pin text,
+  kiosk_pin text not null default '1234',
+  print_preset text not null default '4x6_landscape',
+  print_width_mm numeric(6,2) not null default 152.40,
+  print_height_mm numeric(6,2) not null default 101.60,
+  branding_overlay boolean not null default true,
   photo_count integer not null default 0,
   created_at timestamptz not null default now(),
   constraint events_title_len check (char_length(btrim(title)) between 1 and 100),
-  constraint events_pin_format check (guest_pin is null or guest_pin ~ '^[0-9]{4}$')
+  constraint events_pin_format check (guest_pin is null or guest_pin ~ '^[0-9]{4}$'),
+  constraint events_kiosk_pin_format check (kiosk_pin ~ '^[0-9]{4}$')
 );
 
 alter table public.events add column if not exists ftp_username text;
 alter table public.events add column if not exists ftp_password text;
+alter table public.events add column if not exists kiosk_pin text not null default '1234';
+alter table public.events add column if not exists print_preset text not null default '4x6_landscape';
+alter table public.events add column if not exists print_width_mm numeric(6,2) not null default 152.40;
+alter table public.events add column if not exists print_height_mm numeric(6,2) not null default 101.60;
+alter table public.events add column if not exists branding_overlay boolean not null default true;
 
 create index if not exists idx_events_user_id on public.events (user_id, event_date desc);
 
--- 4. Photos table (3 MB max per photo)
+-- 4. Photos table (3 MB max per photo + AI Booth metadata)
 create table if not exists public.photos (
   id uuid primary key default gen_random_uuid(),
   event_id uuid not null references public.events(id) on delete cascade,
@@ -64,9 +75,18 @@ create table if not exists public.photos (
   public_url text not null,
   is_hidden boolean not null default false,
   file_size integer not null default 0,
+  source text not null default 'upload',
+  group_type text,
+  backdrop_id text,
+  consent_accepted_at timestamptz,
   created_at timestamptz not null default now(),
   constraint photos_max_size check (file_size >= 0 and file_size <= 3145728)
 );
+
+alter table public.photos add column if not exists source text not null default 'upload';
+alter table public.photos add column if not exists group_type text;
+alter table public.photos add column if not exists backdrop_id text;
+alter table public.photos add column if not exists consent_accepted_at timestamptz;
 
 create index if not exists idx_photos_event_id on public.photos (event_id, created_at desc);
 

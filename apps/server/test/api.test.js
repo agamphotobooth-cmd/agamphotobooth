@@ -17,12 +17,15 @@ function createMockSupabase() {
     'user-b': { user_id: 'user-b', role: 'studio_owner' },
   };
   const events = [];
+  const photos = [];
   let eventSeq = 1;
+  let photoSeq = 1;
 
   return {
     profiles,
     userRoles,
     events,
+    photos,
     auth: {
       async getUser(token) {
         const user = users[token];
@@ -42,6 +45,11 @@ function createMockSupabase() {
           },
           insert(payload) {
             mode = 'insert';
+            insertPayload = payload;
+            return chain;
+          },
+          update(payload) {
+            mode = 'update';
             insertPayload = payload;
             return chain;
           },
@@ -85,7 +93,68 @@ function createMockSupabase() {
               const [removed] = events.splice(idx, 1);
               return { data: { id: removed.id }, error: null };
             }
+            if (mode === 'update') {
+              const idx = events.findIndex((e) =>
+                Object.entries(filters).every(([k, v]) => e[k] === v)
+              );
+              if (idx === -1) return { data: null, error: null };
+              events[idx] = { ...events[idx], ...insertPayload };
+              return { data: events[idx], error: null };
+            }
+            const found = events.find((e) =>
+              Object.entries(filters).every(([k, v]) => e[k] === v)
+            );
+            return { data: found || null, error: null };
+          },
+        };
+        return chain;
+      }
+
+      if (table === 'photos') {
+        let mode = 'select';
+        let insertPayload = null;
+        const filters = {};
+
+        const chain = {
+          select() {
+            return chain;
+          },
+          insert(payload) {
+            mode = 'insert';
+            insertPayload = payload;
+            return chain;
+          },
+          eq(col, val) {
+            filters[col] = val;
+            return chain;
+          },
+          order() {
+            return chain;
+          },
+          then(resolve) {
+            const rows = photos.filter((p) =>
+              Object.entries(filters).every(([k, v]) => p[k] === v)
+            );
+            resolve({ data: rows, error: null });
+          },
+          async single() {
+            if (mode === 'insert') {
+              const row = {
+                id: `photo-${photoSeq++}`,
+                is_hidden: false,
+                created_at: new Date().toISOString(),
+                ...insertPayload,
+              };
+              photos.push(row);
+              return { data: row, error: null };
+            }
             return { data: null, error: null };
+          },
+          async maybeSingle() {
+            const found = photos.find((p) =>
+              Object.entries(filters).every(([k, v]) => p[k] === v)
+            );
+            return { data: found || null, error: null };
           },
         };
         return chain;
@@ -132,7 +201,18 @@ describe('AGAM Backend API Security & Events', () => {
 
   before(async () => {
     mockDb = createMockSupabase();
-    const app = createApp(mockDb);
+    const app = createApp(mockDb, {
+      aiFetchOverride: async (payload) => {
+        if (payload.action === 'generate-backdrop') {
+          return {
+            dataUrl: 'data:image/jpeg;base64,ZmFrZS1iYWNrZHJvcA==',
+            provider: 'pollinations_free',
+            prompt: payload.prompt,
+          };
+        }
+        return { mode: 'browser' };
+      },
+    });
     server = http.createServer(app);
     await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
     const { port } = server.address();
@@ -259,5 +339,127 @@ describe('AGAM Backend API Security & Events', () => {
       headers: { Authorization: 'Bearer token-a' },
     });
     assert.equal(delA.status, 200);
+  });
+
+  it('updates kiosk & print settings via PATCH /api/events with strict user isolation', async () => {
+    const createRes = await fetch(`${baseUrl}/api/events`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token-a' },
+      body: JSON.stringify({
+        title: 'Meera & Karthik',
+        function_type: 'Reception',
+        event_date: '2026-12-20',
+      }),
+    });
+    assert.equal(createRes.status, 201);
+    const { event } = await createRes.json();
+    assert.equal(event.kiosk_pin, '1234');
+    assert.equal(event.print_preset, '4x6_landscape');
+
+    // User B cannot update User A's kiosk config
+    const patchB = await fetch(`${baseUrl}/api/events`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token-b' },
+      body: JSON.stringify({ eventId: event.id, kiosk_pin: '9999' }),
+    });
+    assert.equal(patchB.status, 404);
+
+    // Invalid custom dimensions rejected
+    const badDims = await fetch(`${baseUrl}/api/events`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token-a' },
+      body: JSON.stringify({
+        eventId: event.id,
+        print_preset: 'custom',
+        print_width_mm: 10,
+        print_height_mm: 900,
+      }),
+    });
+    assert.equal(badDims.status, 400);
+
+    // Valid custom print dimensions + kiosk PIN saved
+    const patchA = await fetch(`${baseUrl}/api/events`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token-a' },
+      body: JSON.stringify({
+        eventId: event.id,
+        kiosk_pin: '7788',
+        print_preset: 'custom',
+        print_width_mm: 127,
+        print_height_mm: 177.8,
+        branding_overlay: false,
+      }),
+    });
+    assert.equal(patchA.status, 200);
+    const patched = await patchA.json();
+    assert.equal(patched.event.kiosk_pin, '7788');
+    assert.equal(patched.event.print_preset, 'custom');
+    assert.equal(patched.event.print_width_mm, 127);
+    assert.equal(patched.event.print_height_mm, 177.8);
+    assert.equal(patched.event.branding_overlay, false);
+  });
+
+  it('serves single-photo QR download via GET /api/gallery?photoId=... and blocks hidden photos', async () => {
+    const evt = mockDb.events[0];
+    mockDb.photos.push(
+      {
+        id: 'pub-photo-1',
+        event_id: evt.id,
+        user_id: 'user-a',
+        public_url: 'https://cdn.example.com/pub1.jpg',
+        is_hidden: false,
+        created_at: '2026-12-20T10:00:00Z',
+      },
+      {
+        id: 'hid-photo-2',
+        event_id: evt.id,
+        user_id: 'user-a',
+        public_url: 'https://cdn.example.com/hid2.jpg',
+        is_hidden: true,
+        created_at: '2026-12-20T10:05:00Z',
+      }
+    );
+
+    const okRes = await fetch(`${baseUrl}/api/gallery?photoId=pub-photo-1`);
+    assert.equal(okRes.status, 200);
+    const okBody = await okRes.json();
+    assert.equal(okBody.photo.id, 'pub-photo-1');
+    assert.equal(okBody.event.title, evt.title);
+
+    const hiddenRes = await fetch(`${baseUrl}/api/gallery?photoId=hid-photo-2`);
+    assert.equal(hiddenRes.status, 404);
+  });
+
+  it('validates and serves /api/ai zero-cost capabilities and backdrop generation', async () => {
+    const unauth = await fetch(`${baseUrl}/api/ai`);
+    assert.equal(unauth.status, 401);
+
+    const capRes = await fetch(`${baseUrl}/api/ai`, {
+      headers: { Authorization: 'Bearer token-a' },
+    });
+    assert.equal(capRes.status, 200);
+    const capBody = await capRes.json();
+    assert.equal(capBody.capabilities.zeroCostReady, true);
+
+    const shortPrompt = await fetch(`${baseUrl}/api/ai`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token-a' },
+      body: JSON.stringify({ action: 'generate-backdrop', prompt: 'hi' }),
+    });
+    assert.equal(shortPrompt.status, 400);
+
+    const genRes = await fetch(`${baseUrl}/api/ai`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token-a' },
+      body: JSON.stringify({
+        action: 'generate-backdrop',
+        prompt: 'Royal golden palace courtyard with marigold flowers',
+        style: 'Royal Palace',
+      }),
+    });
+    assert.equal(genRes.status, 200);
+    const genBody = await genRes.json();
+    assert.equal(genBody.provider, 'pollinations_free');
+    assert.match(genBody.dataUrl, /^data:image\//);
   });
 });

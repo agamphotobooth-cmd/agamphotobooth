@@ -12,6 +12,7 @@ import {
   X,
   ImagePlus,
   Wifi,
+  Sparkles,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import {
@@ -223,6 +224,16 @@ export default function EventGalleryPage() {
           <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
             {event && (
               <>
+                <button
+                  type="button"
+                  onClick={() => navigate(`/dashboard/events/${event.id}/kiosk`)}
+                  className="h-10 px-3.5 sm:px-4 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-xs sm:text-sm font-semibold text-amber-300 inline-flex items-center gap-2 transition"
+                  title="Launch Fullscreen 10-Step AI Photo Booth Kiosk"
+                >
+                  <Sparkles className="w-4 h-4 text-amber-400" />
+                  <span className="hidden sm:inline">AI Booth</span>
+                </button>
+
                 <div className="relative">
                   <button
                     ref={cameraBtnRef}
@@ -298,7 +309,17 @@ export default function EventGalleryPage() {
               <p className="text-xs sm:text-sm text-zinc-400 mt-1.5">
                 Upload photos or click Camera in the top bar to connect your DSLR.
               </p>
-              <div className="mt-5 flex items-center justify-center gap-2.5">
+              <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
+                {event && (
+                  <button
+                    type="button"
+                    onClick={() => navigate(`/dashboard/events/${event.id}/kiosk`)}
+                    className="h-10 px-4 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-xs sm:text-sm font-semibold text-amber-300 inline-flex items-center gap-2 transition"
+                  >
+                    <Sparkles className="w-4 h-4 text-amber-400" />
+                    Launch AI Booth
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setCameraModalOpen(true)}

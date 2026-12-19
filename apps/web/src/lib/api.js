@@ -51,6 +51,13 @@ export function deleteEvent(accessToken, eventId) {
   });
 }
 
+export function updateEventKioskSettings(accessToken, payload) {
+  return authFetch('/api/events', accessToken, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  });
+}
+
 export function fetchEventPhotos(accessToken, eventId) {
   return authFetch(`/api/photos?eventId=${encodeURIComponent(eventId)}`, accessToken);
 }
@@ -62,10 +69,22 @@ export function signPhotoUpload(accessToken, { eventId, mimeType, fileSize }) {
   });
 }
 
-export function confirmPhotoUpload(accessToken, { eventId, storagePath, fileSize }) {
+export function confirmPhotoUpload(
+  accessToken,
+  { eventId, storagePath, fileSize, source, groupType, backdropId, consentAcceptedAt }
+) {
   return authFetch('/api/photos', accessToken, {
     method: 'POST',
-    body: JSON.stringify({ action: 'confirm', eventId, storagePath, fileSize }),
+    body: JSON.stringify({
+      action: 'confirm',
+      eventId,
+      storagePath,
+      fileSize,
+      source,
+      groupType,
+      backdropId,
+      consentAcceptedAt,
+    }),
   });
 }
 
@@ -84,4 +103,34 @@ export function deletePhoto(accessToken, photoId) {
 
 export function fetchPublicGallery(slug) {
   return apiFetch(`/api/gallery?slug=${encodeURIComponent(slug)}`);
+}
+
+export function fetchSinglePublicPhoto(photoId) {
+  return apiFetch(`/api/gallery?photoId=${encodeURIComponent(photoId)}`);
+}
+
+export function fetchAiCapabilities(accessToken) {
+  return authFetch('/api/ai', accessToken);
+}
+
+export function generateCustomAiBackdrop(accessToken, { prompt, style, orientation }) {
+  return authFetch('/api/ai', accessToken, {
+    method: 'POST',
+    body: JSON.stringify({
+      action: 'generate-backdrop',
+      prompt,
+      style,
+      orientation,
+    }),
+  });
+}
+
+export function requestCloudBgRemoval(accessToken, imageBase64) {
+  return authFetch('/api/ai', accessToken, {
+    method: 'POST',
+    body: JSON.stringify({
+      action: 'remove-bg',
+      imageBase64,
+    }),
+  });
 }
