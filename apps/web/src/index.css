@@ -59,3 +59,28 @@
     animation: none;
   }
 }
+
+@keyframes agamLaserScan {
+  0% {
+    top: 4%;
+    opacity: 0.35;
+  }
+  15% {
+    opacity: 1;
+  }
+  50% {
+    top: 90%;
+    opacity: 1;
+  }
+  85% {
+    opacity: 1;
+  }
+  100% {
+    top: 4%;
+    opacity: 0.35;
+  }
+}
+
+.animate-laser-scan {
+  animation: agamLaserScan 2.4s ease-in-out infinite;
+}

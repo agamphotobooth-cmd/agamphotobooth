@@ -22,7 +22,6 @@ export function getPrintCanvasDimensions(event = {}) {
     return { width: 1200, height: 1800, orientation: 'portrait' };
   }
   if (preset === '2x6_strip') {
-    // Individual frame inside a 2x6 strip is 4:3 landscape; printEngine tiles 2-3 frames on the strip
     return { width: 1500, height: 1125, orientation: 'landscape' };
   }
   if (preset === 'custom') {
@@ -57,8 +56,10 @@ function drawCover(ctx, source, targetW, targetH) {
 }
 
 /**
- * Finds the tight bounding box of non-transparent subject pixels so solo/couple/group
- * framing places people accurately on the floor regardless of camera empty headroom.
+ * Measures tight bounding box of the subject AND computes the horizontal center of the
+ * upper head/shoulders region + whether the shot is a half-body / waist-up frame.
+ * This ensures portraits on vertical 4x6 prints fill the frame properly and center on faces
+ * rather than shrinking people down when elbows are raised!
  */
 function measureSubjectBounds(cutoutImg) {
   const sampleW = 320;
@@ -82,7 +83,7 @@ function measureSubjectBounds(cutoutImg) {
   for (let y = 0; y < sampleH; y += 1) {
     for (let x = 0; x < sampleW; x += 1) {
       const alpha = data[(y * sampleW + x) * 4 + 3];
-      if (alpha > 28) {
+      if (alpha > 80) {
         found = true;
         if (x < minX) minX = x;
         if (x > maxX) maxX = x;
@@ -93,70 +94,97 @@ function measureSubjectBounds(cutoutImg) {
   }
 
   if (!found) {
-    return { sx: 0, sy: 0, sw: srcW, sh: srcH };
+    return {
+      sx: 0,
+      sy: 0,
+      sw: srcW,
+      sh: srcH,
+      headCenterOffsetRatio: 0.5,
+      isHalfBody: true,
+    };
+  }
+
+  // Compute horizontal centroid of upper 45% of subject (head & shoulders)
+  const headLimitY = minY + Math.max(4, Math.round((maxY - minY) * 0.45));
+  let sumX = 0;
+  let countX = 0;
+  for (let y = minY; y <= headLimitY; y += 1) {
+    for (let x = minX; x <= maxX; x += 1) {
+      if (data[(y * sampleW + x) * 4 + 3] > 120) {
+        sumX += x;
+        countX += 1;
+      }
+    }
   }
 
   const scaleX = srcW / sampleW;
   const scaleY = srcH / sampleH;
-  const padX = Math.round(srcW * 0.015);
-  const padTop = Math.round(srcH * 0.015);
+  const padX = Math.round(srcW * 0.012);
+  const padTop = Math.round(srcH * 0.012);
 
   const sx = Math.max(0, Math.floor(minX * scaleX) - padX);
   const sy = Math.max(0, Math.floor(minY * scaleY) - padTop);
   const ex = Math.min(srcW, Math.ceil((maxX + 1) * scaleX) + padX);
   const ey = Math.min(srcH, Math.ceil((maxY + 1) * scaleY));
+  const sw = Math.max(1, ex - sx);
+  const sh = Math.max(1, ey - sy);
+
+  const avgHeadX = countX > 0 ? (sumX / countX) * scaleX : sx + sw / 2;
+  const headCenterOffsetRatio = Math.min(0.75, Math.max(0.25, (avgHeadX - sx) / sw));
+  const isHalfBody = maxY >= sampleH - 4;
 
   return {
     sx,
     sy,
-    sw: Math.max(1, ex - sx),
-    sh: Math.max(1, ey - sy),
+    sw,
+    sh,
+    headCenterOffsetRatio,
+    isHalfBody,
   };
 }
 
 function drawAgamBrandingFrame(ctx, width, height, event, studioName) {
   const barH = Math.round(height * 0.068);
   const barY = height - barH;
+  const borderPad = Math.round(Math.min(width, height) * 0.024);
 
-  // Subtle gold inner hairline border
-  const borderPad = Math.round(Math.min(width, height) * 0.022);
   ctx.save();
-  ctx.strokeStyle = 'rgba(245, 158, 11, 0.42)';
-  ctx.lineWidth = Math.max(2, Math.round(width * 0.0015));
+  // Luxury obsidian bottom footer bar
+  const barGrad = ctx.createLinearGradient(0, barY - barH * 0.25, 0, height);
+  barGrad.addColorStop(0, 'rgba(9, 9, 11, 0)');
+  barGrad.addColorStop(0.25, 'rgba(9, 9, 11, 0.92)');
+  barGrad.addColorStop(1, 'rgba(9, 9, 11, 0.98)');
+  ctx.fillStyle = barGrad;
+  ctx.fillRect(0, barY - barH * 0.25, width, barH * 1.25);
+
+  // Fine gold outer frame & footer divider
+  ctx.strokeStyle = 'rgba(245, 158, 11, 0.48)';
+  ctx.lineWidth = Math.max(2, Math.round(width * 0.0016));
   ctx.strokeRect(
     borderPad,
     borderPad,
     width - borderPad * 2,
-    height - barH - borderPad * 1.35
+    height - barH - borderPad * 1.25
   );
 
-  // Luxury obsidian bottom footer bar
-  const barGrad = ctx.createLinearGradient(0, barY - barH * 0.35, 0, height);
-  barGrad.addColorStop(0, 'rgba(9, 9, 11, 0)');
-  barGrad.addColorStop(0.28, 'rgba(9, 9, 11, 0.86)');
-  barGrad.addColorStop(1, 'rgba(9, 9, 11, 0.96)');
-  ctx.fillStyle = barGrad;
-  ctx.fillRect(0, barY - barH * 0.35, width, barH * 1.35);
-
-  // Gold separator line
-  ctx.strokeStyle = 'rgba(245, 158, 11, 0.65)';
+  ctx.strokeStyle = 'rgba(245, 158, 11, 0.7)';
   ctx.lineWidth = Math.max(1.5, width * 0.0012);
   ctx.beginPath();
   ctx.moveTo(borderPad, barY);
   ctx.lineTo(width - borderPad, barY);
   ctx.stroke();
 
-  // Event Title & Date on Left
-  const titleFontPx = Math.round(barH * 0.38);
-  const subFontPx = Math.round(barH * 0.24);
+  // Event Title on Left
+  const titleFontPx = Math.round(barH * 0.36);
+  const subFontPx = Math.round(barH * 0.22);
   ctx.fillStyle = '#FAFAFA';
   ctx.font = `700 ${titleFontPx}px system-ui, -apple-system, Segoe UI, sans-serif`;
   ctx.textBaseline = 'middle';
-  const eventLabel = event?.title || 'Wedding Celebration';
+  const eventLabel = (event?.title || 'Wedding Celebration').slice(0, 32);
   ctx.fillText(eventLabel, borderPad, barY + barH * 0.52);
 
   // AGAM Wedding Studio Signature on Right
-  const brandRight = (studioName || 'AGAM WEDDING STUDIO').toUpperCase();
+  const brandRight = (studioName || 'AGAM WEDDING STUDIO').toUpperCase().slice(0, 26);
   ctx.textAlign = 'right';
   ctx.fillStyle = '#F59E0B';
   ctx.font = `800 ${subFontPx}px system-ui, -apple-system, Segoe UI, sans-serif`;
@@ -176,11 +204,6 @@ async function canvasToMax3MbJpeg(canvas) {
   return new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.52));
 }
 
-/**
- * Composites the 100% face-preserved transparent subject cutout onto either:
- * - One of the 20 ready-made studio presets, OR
- * - A custom AI-generated backdrop dataUrl.
- */
 export async function compositeStudioPortrait({
   cutoutDataUrl,
   backdropPreset,
@@ -189,7 +212,8 @@ export async function compositeStudioPortrait({
   event = {},
   studioName = 'AGAM WEDDING STUDIO',
 }) {
-  const { width, height } = getPrintCanvasDimensions(event);
+  const { width, height, orientation } = getPrintCanvasDimensions(event);
+  const isPortraitCanvas = orientation === 'portrait';
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
@@ -209,63 +233,89 @@ export async function compositeStudioPortrait({
     ctx.fillRect(0, 0, width, height);
   }
 
-  // 2. Load Face-Preserved Foreground Cutout & Measure Tight Subject Bounds
+  // 2. Load 100% Solid Face-Preserved Foreground Cutout & Compute Smart Portrait Framing
   const cutoutImg = await loadImage(cutoutDataUrl);
-  const { sx, sy, sw, sh } = measureSubjectBounds(cutoutImg);
+  const { sx, sy, sw, sh, headCenterOffsetRatio, isHalfBody } = measureSubjectBounds(cutoutImg);
 
-  // Framing rules tailored by Step 4 selection (Solo / Couple / Group)
   const showBranding = event?.branding_overlay !== false;
-  const bottomFooterReserve = showBranding ? Math.round(height * 0.055) : 0;
+  const bottomFooterReserve = showBranding ? Math.round(height * 0.062) : 0;
   const availableH = height - bottomFooterReserve;
 
-  const heightRatio = groupType === 'solo' ? 0.87 : groupType === 'couple' ? 0.85 : 0.82;
-  const maxWidthRatio = groupType === 'group' ? 0.94 : groupType === 'couple' ? 0.88 : 0.78;
+  // Target natural studio portrait height (prevents shrinking wide-elbow half-body shots on vertical 4x6!)
+  const targetHeightRatio =
+    groupType === 'solo'
+      ? isPortraitCanvas
+        ? 0.72
+        : 0.85
+      : groupType === 'couple'
+      ? isPortraitCanvas
+        ? 0.68
+        : 0.83
+      : isPortraitCanvas
+      ? 0.62
+      : 0.8;
 
-  const scale = Math.min((availableH * heightRatio) / sh, (width * maxWidthRatio) / sw);
+  // On vertical portrait cards, allow outer elbow bleed for solo/couple waist-up webcam shots
+  // while keeping group shots fully inside horizontal bounds so nobody on the edge is cropped!
+  const maxWidthRatio =
+    groupType === 'group'
+      ? 0.95
+      : isPortraitCanvas && isHalfBody
+      ? 1.32
+      : isPortraitCanvas
+      ? 0.96
+      : 0.92;
+
+  const scale = Math.min((availableH * targetHeightRatio) / sh, (width * maxWidthRatio) / sw);
   const destW = Math.round(sw * scale);
   const destH = Math.round(sh * scale);
-  const destX = Math.round((width - destW) / 2);
-  const destY = availableH - destH;
 
-  // 3. Grounding Contact Shadow behind subjects so portrait sits naturally in the scene
+  // Center on head/shoulders centroid for solo/couple, or bounding box center for groups
+  let destX =
+    groupType === 'group'
+      ? Math.round((width - destW) / 2)
+      : Math.round(width / 2 - destW * headCenterOffsetRatio);
+
+  if (destW <= width) {
+    destX = Math.max(0, Math.min(width - destW, destX));
+  }
+
+  // Anchor waist-up shots cleanly flush with the bottom border; full-body shots stand slightly above floor trim
+  const destY = isHalfBody
+    ? availableH - destH
+    : availableH - destH - Math.round(height * 0.02);
+
+  // 3. Soft Ambient Backdrop Depth Shadow behind Subject
   ctx.save();
   const shadowGrad = ctx.createRadialGradient(
     width / 2,
-    availableH - destH * 0.04,
-    destW * 0.06,
+    destY + destH * 0.55,
+    destW * 0.08,
     width / 2,
-    availableH - destH * 0.02,
-    destW * 0.54
+    destY + destH * 0.55,
+    Math.max(destW, destH) * 0.58
   );
-  shadowGrad.addColorStop(0, 'rgba(0, 0, 0, 0.52)');
+  shadowGrad.addColorStop(0, 'rgba(0, 0, 0, 0.38)');
   shadowGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
   ctx.fillStyle = shadowGrad;
-  ctx.fillRect(destX - destW * 0.15, availableH - destH * 0.16, destW * 1.3, destH * 0.22);
+  ctx.fillRect(0, 0, width, availableH);
   ctx.restore();
 
-  // 4. Draw 100% Unmodified Foreground Subject Pixels (Zero Face Alteration)
+  // 4. Draw 100% Solid Opaque, Unmodified Subject Pixels (Zero Ghosting, Zero Face Alteration)
   ctx.save();
-  ctx.shadowColor = 'rgba(0, 0, 0, 0.32)';
-  ctx.shadowBlur = Math.round(width * 0.012);
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.35)';
+  ctx.shadowBlur = Math.round(width * 0.014);
   ctx.shadowOffsetY = Math.round(height * 0.004);
   ctx.drawImage(cutoutImg, sx, sy, sw, sh, destX, destY, destW, destH);
   ctx.restore();
 
-  // 5. Subtle Edge Rim-Light Warmth Harmony (6% soft-light tint, preserves natural skin & faces)
-  const ambientTint = backdropPreset?.ambientTint || 'rgba(245, 158, 11, 0.05)';
-  ctx.save();
-  ctx.globalCompositeOperation = 'soft-light';
-  ctx.fillStyle = ambientTint;
-  ctx.fillRect(0, 0, width, height);
-  ctx.restore();
-
-  // 6. Optional AGAM & Event Luxury Print Frame Overlay
+  // 5. Optional AGAM & Event Luxury Print Frame Overlay (drawn cleanly at the bottom edge)
   if (showBranding) {
     drawAgamBrandingFrame(ctx, width, height, event, studioName);
   }
 
   const blob = await canvasToMax3MbJpeg(canvas);
-  const previewUrl = canvas.toDataURL('image/jpeg', 0.9);
+  const previewUrl = canvas.toDataURL('image/jpeg', 0.92);
 
   return {
     blob,

@@ -277,142 +277,148 @@ export function renderPresetBackdropToCanvas(preset, width = 1800, height = 1200
   const ctx = canvas.getContext('2d');
   const rand = seededRandom(preset.id);
   const [c0, c1, c2, c3] = preset.palette;
-  const horizonY = Math.round(height * 0.74);
+  const minDim = Math.min(width, height);
+  // Focal center positioned right behind subject's head & shoulders (no harsh floor cut line!)
+  const focalY = Math.round(height * 0.44);
+  const stageBaseY = Math.round(height * 0.88);
 
-  // 1. Deep atmospheric radial & vertical sky/wall backdrop
-  const wallGrad = ctx.createLinearGradient(0, 0, 0, horizonY);
-  wallGrad.addColorStop(0, c0);
-  wallGrad.addColorStop(0.55, c1);
-  wallGrad.addColorStop(1, c2);
-  ctx.fillStyle = wallGrad;
-  ctx.fillRect(0, 0, width, horizonY);
+  // 1. Seamless continuous multi-stop photographic studio backdrop gradient (zero hard horizon line!)
+  const bgGrad = ctx.createLinearGradient(0, 0, 0, height);
+  bgGrad.addColorStop(0, c0);
+  bgGrad.addColorStop(0.38, c1);
+  bgGrad.addColorStop(0.68, c2);
+  bgGrad.addColorStop(0.88, preset.floorColor || c1);
+  bgGrad.addColorStop(1, c0);
+  ctx.fillStyle = bgGrad;
+  ctx.fillRect(0, 0, width, height);
 
-  // Center warm studio key-light glow behind subjects
+  // 2. Warm/rich studio key-light halo behind subject head & torso
   const centerGlow = ctx.createRadialGradient(
     width * 0.5,
-    height * 0.42,
-    width * 0.04,
+    focalY,
+    minDim * 0.04,
     width * 0.5,
-    height * 0.42,
-    width * 0.62
+    focalY,
+    Math.max(width, height) * 0.6
   );
-  centerGlow.addColorStop(0, `${c3}55`);
-  centerGlow.addColorStop(0.45, `${c2}33`);
+  centerGlow.addColorStop(0, `${c3}66`);
+  centerGlow.addColorStop(0.42, `${c2}44`);
   centerGlow.addColorStop(1, 'rgba(0,0,0,0)');
   ctx.fillStyle = centerGlow;
   ctx.fillRect(0, 0, width, height);
 
-  // 2. Ground floor plane with glossy stage reflection
-  const floorGrad = ctx.createLinearGradient(0, horizonY, 0, height);
-  floorGrad.addColorStop(0, preset.floorColor || c0);
-  floorGrad.addColorStop(0.35, c0);
-  floorGrad.addColorStop(1, '#040406');
-  ctx.fillStyle = floorGrad;
-  ctx.fillRect(0, horizonY, width, height - horizonY);
-
-  // Subtle floor specular highlight
-  const floorSheen = ctx.createRadialGradient(
-    width * 0.5,
-    horizonY,
-    width * 0.02,
-    width * 0.5,
-    horizonY + (height - horizonY) * 0.4,
-    width * 0.48
-  );
-  floorSheen.addColorStop(0, `${c3}30`);
-  floorSheen.addColorStop(1, 'rgba(0,0,0,0)');
-  ctx.fillStyle = floorSheen;
-  ctx.fillRect(0, horizonY, width, height - horizonY);
-
-  // Horizon trim line
-  ctx.strokeStyle = `${c3}44`;
-  ctx.lineWidth = Math.max(2, width * 0.0018);
-  ctx.beginPath();
-  ctx.moveTo(0, horizonY);
-  ctx.lineTo(width, horizonY);
-  ctx.stroke();
-
-  // 3. Architectural / Wedding Stage Motifs
+  // 3. Soft-focus Depth-of-Field Architectural & Floral Stage Elements
   ctx.save();
+  ctx.filter = `blur(${Math.max(1.5, Math.round(minDim * 0.0025))}px)`;
+
   if (preset.motif === 'arches' || preset.motif === 'temple') {
     const archCount = 3;
-    ctx.strokeStyle = `${c3}66`;
-    ctx.lineWidth = Math.max(3, width * 0.003);
+    ctx.strokeStyle = `${c3}70`;
+    ctx.lineWidth = Math.max(3, minDim * 0.0045);
     for (let i = 0; i < archCount; i += 1) {
-      const cx = width * (0.2 + i * 0.3);
-      const archW = i === 1 ? width * 0.34 : width * 0.22;
-      const topY = i === 1 ? height * 0.12 : height * 0.2;
+      const cx = width * (0.18 + i * 0.32);
+      const archW = i === 1 ? width * 0.44 : width * 0.25;
+      const topY = i === 1 ? height * 0.1 : height * 0.2;
       ctx.beginPath();
-      ctx.moveTo(cx - archW / 2, horizonY);
+      ctx.moveTo(cx - archW / 2, stageBaseY);
       ctx.lineTo(cx - archW / 2, topY + archW * 0.35);
-      ctx.quadraticCurveTo(cx, topY - archW * 0.15, cx + archW / 2, topY + archW * 0.35);
-      ctx.lineTo(cx + archW / 2, horizonY);
+      ctx.quadraticCurveTo(cx, topY - archW * 0.18, cx + archW / 2, topY + archW * 0.35);
+      ctx.lineTo(cx + archW / 2, stageBaseY);
       ctx.stroke();
     }
   } else if (preset.motif === 'garlands' || preset.motif === 'fairyLights') {
-    const strands = 14;
+    const strands = 16;
     for (let i = 0; i < strands; i += 1) {
       const x = (width / (strands + 1)) * (i + 1);
-      const len = height * (0.35 + (i % 3) * 0.08);
-      ctx.strokeStyle = `${c3}55`;
-      ctx.lineWidth = Math.max(2, width * 0.002);
+      // Shorter in the center so garlands frame around the subject's face nicely
+      const distFromCenter = Math.abs(i - (strands - 1) / 2) / (strands / 2);
+      const len = height * (0.28 + distFromCenter * 0.42 + (i % 2) * 0.05);
+      ctx.strokeStyle = `${c3}48`;
+      ctx.lineWidth = Math.max(2, minDim * 0.0025);
       ctx.beginPath();
       ctx.moveTo(x, 0);
       ctx.lineTo(x, len);
       ctx.stroke();
-      for (let y = height * 0.04; y < len; y += height * 0.045) {
-        ctx.fillStyle = `${preset.bokehColor}aa`;
+      for (let y = height * 0.035; y < len; y += height * 0.042) {
+        ctx.fillStyle = `${preset.bokehColor}bb`;
         ctx.beginPath();
-        ctx.arc(x, y, Math.max(3, width * 0.004), 0, Math.PI * 2);
+        ctx.arc(x, y, Math.max(3, minDim * 0.0055), 0, Math.PI * 2);
         ctx.fill();
       }
     }
   } else if (preset.motif === 'floralArch') {
+    // Soft glowing studio floral halo & layered petal bokeh clouds (no harsh dots!)
     const cx = width * 0.5;
-    const cy = horizonY;
-    const rx = width * 0.34;
-    const ry = height * 0.56;
-    for (let a = Math.PI; a <= Math.PI * 2; a += 0.07) {
-      const fx = cx + Math.cos(a) * rx;
-      const fy = cy + Math.sin(a) * ry;
-      const r = width * (0.018 + rand() * 0.016);
-      ctx.fillStyle = rand() > 0.4 ? `${c2}aa` : `${c3}bb`;
+    const cy = focalY * 1.08;
+    const rx = width * 0.38;
+    const ry = height * 0.36;
+    for (let a = Math.PI * 0.85; a <= Math.PI * 2.15; a += 0.045) {
+      const fx = cx + Math.cos(a) * rx + (rand() - 0.5) * minDim * 0.03;
+      const fy = cy + Math.sin(a) * ry + (rand() - 0.5) * minDim * 0.03;
+      const r = minDim * (0.045 + rand() * 0.045);
+      const petalGrad = ctx.createRadialGradient(fx, fy, 0, fx, fy, r);
+      const baseCol = rand() > 0.45 ? c2 : c3;
+      petalGrad.addColorStop(0, `${baseCol}99`);
+      petalGrad.addColorStop(0.55, `${baseCol}40`);
+      petalGrad.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = petalGrad;
       ctx.beginPath();
       ctx.arc(fx, fy, r, 0, Math.PI * 2);
       ctx.fill();
     }
   } else if (preset.motif === 'artDeco' || preset.motif === 'pillars') {
-    ctx.strokeStyle = `${c3}50`;
-    ctx.lineWidth = Math.max(2, width * 0.0022);
-    const inset = width * 0.06;
-    ctx.strokeRect(inset, height * 0.08, width - inset * 2, horizonY - height * 0.08);
-    ctx.strokeRect(inset * 1.4, height * 0.12, width - inset * 2.8, horizonY - height * 0.12);
+    ctx.strokeStyle = `${c3}4d`;
+    ctx.lineWidth = Math.max(2, minDim * 0.003);
+    const inset = minDim * 0.07;
+    ctx.strokeRect(inset, inset, width - inset * 2, height - inset * 2.2);
+    ctx.strokeRect(inset * 1.45, inset * 1.45, width - inset * 2.9, height - inset * 3.1);
   } else if (preset.motif === 'neon') {
+    // Framed directly behind head & shoulders at focalY with rich neon bloom
     ctx.shadowColor = c2;
-    ctx.shadowBlur = width * 0.025;
+    ctx.shadowBlur = minDim * 0.045;
     ctx.strokeStyle = c3;
-    ctx.lineWidth = Math.max(4, width * 0.004);
+    ctx.lineWidth = Math.max(5, minDim * 0.006);
     ctx.beginPath();
-    ctx.arc(width * 0.5, height * 0.4, Math.min(width, height) * 0.27, 0, Math.PI * 2);
+    ctx.arc(width * 0.5, focalY, minDim * 0.31, 0, Math.PI * 2);
     ctx.stroke();
     ctx.strokeStyle = c2;
+    ctx.lineWidth = Math.max(4, minDim * 0.0045);
     ctx.beginPath();
-    ctx.arc(width * 0.5, height * 0.4, Math.min(width, height) * 0.32, 0, Math.PI * 2);
+    ctx.arc(width * 0.5, focalY, minDim * 0.36, 0, Math.PI * 2);
     ctx.stroke();
     ctx.shadowBlur = 0;
+  } else if (preset.motif === 'chandelier' || preset.motif === 'fireworks') {
+    for (let k = 0; k < 5; k += 1) {
+      const bx = width * (0.15 + k * 0.175);
+      const by = height * (0.14 + (k % 2) * 0.08);
+      const burstGrad = ctx.createRadialGradient(bx, by, 0, bx, by, minDim * 0.14);
+      burstGrad.addColorStop(0, `${c3}aa`);
+      burstGrad.addColorStop(0.4, `${c2}44`);
+      burstGrad.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = burstGrad;
+      ctx.beginPath();
+      ctx.arc(bx, by, minDim * 0.14, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
   ctx.restore();
 
-  // 4. Optical Depth-of-Field Bokeh Orbs (photographic lens aesthetic)
-  const orbCount = 46;
+  // 4. Rich 85mm f/1.4 Optical Depth-of-Field Bokeh Orbs across full scene
+  const orbCount = 58;
   for (let i = 0; i < orbCount; i += 1) {
     const x = rand() * width;
-    const y = rand() * (horizonY * 0.96);
-    const radius = width * (0.006 + rand() * 0.032);
-    const alpha = 0.08 + rand() * 0.28;
+    const y = rand() * (height * 0.92);
+    const radius = minDim * (0.008 + rand() * 0.042);
+    const alpha = 0.07 + rand() * 0.25;
     const orbGrad = ctx.createRadialGradient(x, y, 0, x, y, radius);
-    orbGrad.addColorStop(0, `${preset.bokehColor}${Math.round(alpha * 255).toString(16).padStart(2, '0')}`);
-    orbGrad.addColorStop(0.7, `${c3}${Math.round(alpha * 140).toString(16).padStart(2, '0')}`);
+    orbGrad.addColorStop(
+      0,
+      `${preset.bokehColor}${Math.round(alpha * 255).toString(16).padStart(2, '0')}`
+    );
+    orbGrad.addColorStop(
+      0.7,
+      `${c3}${Math.round(alpha * 135).toString(16).padStart(2, '0')}`
+    );
     orbGrad.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = orbGrad;
     ctx.beginPath();
@@ -420,17 +426,17 @@ export function renderPresetBackdropToCanvas(preset, width = 1800, height = 1200
     ctx.fill();
   }
 
-  // 5. Soft studio edge vignette to draw focus to subjects
+  // 5. Smooth photographic studio vignette (no sharp lines anywhere)
   const vig = ctx.createRadialGradient(
     width * 0.5,
-    height * 0.48,
-    width * 0.28,
+    focalY,
+    minDim * 0.3,
     width * 0.5,
-    height * 0.5,
-    width * 0.72
+    height * 0.52,
+    Math.max(width, height) * 0.72
   );
   vig.addColorStop(0, 'rgba(0,0,0,0)');
-  vig.addColorStop(1, 'rgba(0,0,0,0.48)');
+  vig.addColorStop(1, 'rgba(0,0,0,0.52)');
   ctx.fillStyle = vig;
   ctx.fillRect(0, 0, width, height);
 

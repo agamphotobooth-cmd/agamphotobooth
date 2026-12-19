@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import QRCode from 'qrcode';
 import {
@@ -16,17 +16,19 @@ import {
   Settings,
   Maximize2,
   Minimize2,
+  Loader2,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import {
   fetchAllocatedDashboard,
   fetchEventPhotos,
+  fetchAiCapabilities,
   signPhotoUpload,
   confirmPhotoUpload,
 } from '../lib/api';
 import { KIOSK_LANGUAGES, getKioskStrings } from '../i18n/kioskTranslations';
-import { READY_BACKDROPS } from '../data/backdrops';
-import { removePhotoBackground } from '../lib/bgRemoval';
+import { READY_BACKDROPS, getPresetThumbnailDataUrl } from '../data/backdrops';
+import { preloadBgRemovalEngine, removePhotoBackground } from '../lib/bgRemoval';
 import { compositeStudioPortrait } from '../lib/compositor';
 import { printBoothPhoto, resolvePrintSizeMm } from '../lib/printEngine';
 import { BrandHeaderLogo, CameraLoader, ApertureIcon } from '../components/BrandMark';
@@ -45,6 +47,7 @@ export default function KioskPage() {
 
   const [event, setEvent] = useState(null);
   const [studioName, setStudioName] = useState('AGAM WEDDING STUDIO');
+  const [cloudBgEnabled, setCloudBgEnabled] = useState(false);
   const [bootLoading, setBootLoading] = useState(true);
   const [bootError, setBootError] = useState('');
 
@@ -62,7 +65,10 @@ export default function KioskPage() {
   const [selectedCustomId, setSelectedCustomId] = useState(null);
 
   const [aiProgress, setAiProgress] = useState(0);
-  const [aiStageText, setAiStageText] = useState('');
+  const [aiStage, setAiStage] = useState('cutout'); // 'cutout' | 'composite' | 'done'
+  const targetProgressRef = useRef(0);
+  const tickCountRef = useRef(0);
+  const readyCompositeRef = useRef(null);
   const [finalPortrait, setFinalPortrait] = useState(null); // { blob, previewUrl }
   const [processError, setProcessError] = useState('');
 
@@ -79,6 +85,11 @@ export default function KioskPage() {
 
   const t = useMemo(() => getKioskStrings(lang), [lang]);
 
+  // Warm-start the WebGPU/WASM AI background removal engine right on Step 1 so there is zero cold-start delay!
+  useEffect(() => {
+    preloadBgRemovalEngine();
+  }, []);
+
   // Redirect unauthenticated studio operators to login
   useEffect(() => {
     if (!authLoading && !accessToken) {
@@ -86,7 +97,7 @@ export default function KioskPage() {
     }
   }, [authLoading, accessToken, navigate]);
 
-  // Load Event & Studio Branding Info
+  // Load Event, Studio Branding & AI Capabilities once
   useEffect(() => {
     if (!accessToken || !eventId) return;
     let active = true;
@@ -95,12 +106,16 @@ export default function KioskPage() {
     Promise.all([
       fetchEventPhotos(accessToken, eventId),
       fetchAllocatedDashboard(accessToken).catch(() => null),
+      fetchAiCapabilities(accessToken).catch(() => null),
     ])
-      .then(([eventData, dashData]) => {
+      .then(([eventData, dashData, capData]) => {
         if (!active) return;
         setEvent(eventData.event);
         if (dashData?.profile?.studio_name) {
           setStudioName(dashData.profile.studio_name);
+        }
+        if (capData?.capabilities?.bgRemovalMode === 'cloud') {
+          setCloudBgEnabled(true);
         }
         setBootError('');
       })
@@ -148,31 +163,84 @@ export default function KioskPage() {
     setResetSeconds(45);
   }, []);
 
-  // Step 7: Run AI Background Removal (if not cached yet) + 300-DPI Face-Preserving Compositing
+  // True 60-FPS smooth 1%-by-1% progress controller (main thread stays unblocked via Web Worker!)
+  useEffect(() => {
+    if (step !== 7 || processError) return undefined;
+    let finishedTimeout = null;
+
+    const ticker = setInterval(() => {
+      tickCountRef.current += 1;
+      const target = targetProgressRef.current;
+
+      setAiProgress((prev) => {
+        if (prev >= 100) return 100;
+
+        // When pipeline is 100% complete, glide smoothly +3% per 35ms frame to 100%
+        if (target >= 100) {
+          const next = Math.min(100, prev + 3);
+          if (next === 100 && !finishedTimeout && readyCompositeRef.current) {
+            setAiStage('done');
+            finishedTimeout = setTimeout(() => {
+              if (readyCompositeRef.current) {
+                setFinalPortrait(readyCompositeRef.current);
+                setStep(8);
+              }
+            }, 220);
+          }
+          return next;
+        }
+
+        if (prev >= target) return prev;
+
+        // Natural asymptotic pacing while Web Worker neural inference runs (1% increments, never jumps!)
+        if (prev < 42) return prev + 1;
+        if (prev < 68) return tickCountRef.current % 2 === 0 ? prev + 1 : prev;
+        if (prev < 82) return tickCountRef.current % 3 === 0 ? prev + 1 : prev;
+        return tickCountRef.current % 5 === 0 ? prev + 1 : prev;
+      });
+    }, 35);
+
+    return () => {
+      clearInterval(ticker);
+      if (finishedTimeout) clearTimeout(finishedTimeout);
+    };
+  }, [step, processError]);
+
+  // Step 7: Dedicated Luxury Studio Processing Screen (runs in Web Worker so UI glides 1% -> 100%)
   useEffect(() => {
     if (step !== 7 || !rawCapture?.dataUrl) return undefined;
     let active = true;
 
     async function runPipeline() {
       setProcessError('');
-      setAiProgress(10);
+      readyCompositeRef.current = null;
+      tickCountRef.current = 0;
+      setAiProgress(1);
+      targetProgressRef.current = 86;
+
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      if (!active) return;
+
       try {
         let cutout = cachedCutoutUrl;
         if (!cutout) {
-          setAiStageText(t.processingCutout);
+          setAiStage('cutout');
           cutout = await removePhotoBackground(rawCapture.dataUrl, {
             accessToken,
+            cloudBgEnabled,
             onProgress: (pct) => {
-              if (active) setAiProgress(Math.min(82, pct));
+              if (active) {
+                targetProgressRef.current = Math.max(targetProgressRef.current, Math.min(88, pct));
+              }
             },
           });
           if (!active) return;
           setCachedCutoutUrl(cutout);
-        } else {
-          setAiProgress(80);
         }
 
-        setAiStageText(t.processingComposite);
+        setAiStage('composite');
+        targetProgressRef.current = 94;
+
         const activeCustom = selectedCustomId
           ? customBackdrops.find((c) => c.id === selectedCustomId)
           : null;
@@ -190,12 +258,13 @@ export default function KioskPage() {
         });
 
         if (!active) return;
-        setAiProgress(100);
-        setFinalPortrait(composited);
-        setStep(8);
+        readyCompositeRef.current = composited;
+        targetProgressRef.current = 100;
       } catch (err) {
         if (active) {
-          setProcessError(err.message || 'AI processing failed. Please retake or pick another photo.');
+          setProcessError(
+            err?.message || 'AI processing failed. Please retake or pick another photo.'
+          );
         }
       }
     }
@@ -215,7 +284,7 @@ export default function KioskPage() {
     event,
     studioName,
     accessToken,
-    t,
+    cloudBgEnabled,
   ]);
 
   // Step 8 -> Approve Final Photo, Upload 300-DPI JPEG to Supabase, and build Instant Single-Photo QR
@@ -305,6 +374,22 @@ export default function KioskPage() {
     return () => clearInterval(timer);
   }, [step, resetForNextGuest]);
 
+  const activeBackdropThumb = useMemo(() => {
+    if (selectedCustomId) {
+      return customBackdrops.find((c) => c.id === selectedCustomId)?.dataUrl || '';
+    }
+    const preset = READY_BACKDROPS.find((b) => b.id === selectedPresetId) || READY_BACKDROPS[0];
+    return getPresetThumbnailDataUrl(preset);
+  }, [selectedCustomId, customBackdrops, selectedPresetId]);
+
+  const activeBackdropName = useMemo(() => {
+    if (selectedCustomId) {
+      return customBackdrops.find((c) => c.id === selectedCustomId)?.prompt || 'Custom AI Backdrop';
+    }
+    const preset = READY_BACKDROPS.find((b) => b.id === selectedPresetId) || READY_BACKDROPS[0];
+    return preset.name[lang] || preset.name.en;
+  }, [selectedCustomId, customBackdrops, selectedPresetId, lang]);
+
   if (authLoading || bootLoading) {
     return (
       <div className="min-h-[100dvh] bg-[#09090B] flex items-center justify-center">
@@ -341,30 +426,32 @@ export default function KioskPage() {
         }}
       />
 
-      {/* Top Kiosk Header */}
-      <header className="relative z-20 px-4 sm:px-8 h-20 border-b border-zinc-800/80 bg-[#09090B]/90 backdrop-blur-md flex items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
+      {/* Top Kiosk Header (Never wraps pills on narrow tablets/windows) */}
+      <header className="relative z-20 px-3 sm:px-8 h-18 sm:h-20 py-3 border-b border-zinc-800/80 bg-[#09090B]/90 backdrop-blur-md flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2.5 min-w-0">
           <button
             type="button"
             onClick={() => setSettingsOpen(true)}
-            className="w-10 h-10 rounded-xl bg-[#141417] hover:bg-zinc-800 border border-zinc-800/90 flex items-center justify-center text-zinc-400 hover:text-amber-400 transition"
+            className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-[#141417] hover:bg-zinc-800 border border-zinc-800/90 flex items-center justify-center text-zinc-400 hover:text-amber-400 shrink-0 transition"
             title="Studio Operator Controls (PIN Protected)"
           >
             <Settings className="w-4 h-4" />
           </button>
-          <BrandHeaderLogo />
+          <div className="scale-90 sm:scale-100 origin-left">
+            <BrandHeaderLogo />
+          </div>
         </div>
 
-        <div className="hidden md:flex flex-col items-center">
+        <div className="hidden lg:flex flex-col items-center">
           <div className="text-sm font-bold text-zinc-100">{event.title}</div>
           <div className="text-[11px] uppercase tracking-widest text-amber-500">
             {event.function_type} · {event.event_date}
           </div>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
           {step > 1 && (
-            <div className="px-3 py-1.5 rounded-full bg-[#18181B] border border-zinc-800 text-xs font-semibold text-amber-400">
+            <div className="px-2.5 sm:px-3.5 py-1.5 rounded-full bg-[#18181B] border border-zinc-800 text-[11px] sm:text-xs font-semibold text-amber-400 whitespace-nowrap">
               Step {step} / 10
             </div>
           )}
@@ -372,7 +459,7 @@ export default function KioskPage() {
             <button
               type="button"
               onClick={resetForNextGuest}
-              className="h-10 px-3.5 rounded-xl bg-[#18181B] hover:bg-zinc-800 border border-zinc-800 text-xs font-medium text-zinc-300 transition"
+              className="h-9 sm:h-10 px-3 sm:px-3.5 rounded-xl bg-[#18181B] hover:bg-zinc-800 border border-zinc-800 text-[11px] sm:text-xs font-medium text-zinc-300 whitespace-nowrap transition"
             >
               {t.startOver}
             </button>
@@ -380,7 +467,7 @@ export default function KioskPage() {
           <button
             type="button"
             onClick={toggleFullscreen}
-            className="w-10 h-10 rounded-xl bg-[#141417] hover:bg-zinc-800 border border-zinc-800 flex items-center justify-center text-zinc-300 transition"
+            className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-[#141417] hover:bg-zinc-800 border border-zinc-800 flex items-center justify-center text-zinc-300 shrink-0 transition"
             title="Toggle Fullscreen Kiosk"
           >
             {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
@@ -418,10 +505,10 @@ export default function KioskPage() {
               <button
                 type="button"
                 onClick={() => setStep(2)}
-                className="h-20 px-12 rounded-3xl studio-primary-btn text-xl sm:text-2xl font-black tracking-wide shadow-[0_0_45px_rgba(245,158,11,0.45)] hover:scale-[1.02] active:scale-[0.99] transition inline-flex items-center gap-3"
+                className="h-20 px-10 sm:px-12 rounded-3xl studio-primary-btn text-lg sm:text-2xl font-black tracking-wide shadow-[0_0_45px_rgba(245,158,11,0.45)] hover:scale-[1.02] active:scale-[0.99] transition inline-flex items-center gap-3"
               >
-                <Sparkles className="w-6 h-6" />
-                {t.tapToStart}
+                <Sparkles className="w-6 h-6 shrink-0" />
+                <span>{t.tapToStart}</span>
               </button>
             </div>
           </div>
@@ -595,26 +682,123 @@ export default function KioskPage() {
           />
         )}
 
-        {/* STEP 7: GENERATE PREVIEW (AI BACKGROUND REMOVAL + 300-DPI COMPOSITING) */}
+        {/* STEP 7: LUXURY STUDIO OPTICAL SCANNER & COMPOSITE PREVIEW */}
         {step === 7 && (
-          <div className="w-full max-w-lg mx-auto rounded-3xl bg-[#111113] border border-zinc-800 p-8 text-center space-y-6 shadow-2xl">
+          <div className="w-full max-w-2xl mx-auto rounded-3xl bg-[#111113]/95 border border-zinc-800/90 p-5 sm:p-7 shadow-[0_25px_70px_rgba(0,0,0,0.85)]">
             {!processError ? (
-              <>
-                <CameraLoader size="lg" />
-                <div className="space-y-1.5">
-                  <h2 className="text-xl font-bold text-white">{t.processingTitle}</h2>
-                  <p className="text-xs text-zinc-400">{aiStageText}</p>
-                </div>
-                <div className="w-full h-2.5 rounded-full bg-zinc-800 overflow-hidden">
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-5 items-center">
+                {/* Live Portrait Viewfinder with Sweeping Gold Optical Laser */}
+                <div className="sm:col-span-5 relative rounded-2xl overflow-hidden aspect-[3/4] max-h-[270px] mx-auto w-full max-w-[220px] sm:max-w-none bg-black border border-amber-500/40 shadow-[0_0_30px_rgba(245,158,11,0.18)]">
+                  {rawCapture?.dataUrl && (
+                    <img
+                      src={rawCapture.dataUrl}
+                      alt="Captured Portrait"
+                      className="w-full h-full object-cover opacity-90"
+                    />
+                  )}
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-black/30" />
+
+                  {/* Corner Viewfinder Brackets */}
+                  <span className="absolute top-2.5 left-2.5 w-4 h-4 border-t-2 border-l-2 border-amber-400 rounded-tl-sm" />
+                  <span className="absolute top-2.5 right-2.5 w-4 h-4 border-t-2 border-r-2 border-amber-400 rounded-tr-sm" />
+                  <span className="absolute bottom-2.5 left-2.5 w-4 h-4 border-b-2 border-l-2 border-amber-400 rounded-bl-sm" />
+                  <span className="absolute bottom-2.5 right-2.5 w-4 h-4 border-b-2 border-r-2 border-amber-400 rounded-br-sm" />
+
+                  {/* Animated Golden Optical Laser Beam */}
                   <div
-                    className="h-full bg-amber-500 transition-all duration-300"
-                    style={{ width: `${aiProgress}%` }}
+                    className="absolute inset-x-0 h-1 bg-gradient-to-r from-transparent via-amber-400 to-transparent shadow-[0_0_18px_4px_rgba(245,158,11,0.85)] animate-laser-scan"
+                    aria-hidden="true"
                   />
+
+                  {/* Selected Backdrop Mini Preview Chip */}
+                  {activeBackdropThumb && (
+                    <div className="absolute bottom-2.5 inset-x-2.5 flex items-center gap-2 p-1.5 rounded-xl bg-black/80 border border-zinc-700/80 backdrop-blur-md">
+                      <img
+                        src={activeBackdropThumb}
+                        alt=""
+                        className="w-8 h-6 rounded object-cover border border-amber-400/50 shrink-0"
+                      />
+                      <span className="text-[10px] font-semibold text-zinc-200 truncate">
+                        {activeBackdropName}
+                      </span>
+                    </div>
+                  )}
                 </div>
-                <div className="text-xs font-mono text-amber-400">{aiProgress}%</div>
-              </>
+
+                {/* Right-hand Live Studio Pipeline Telemetry */}
+                <div className="sm:col-span-7 space-y-4 text-left">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-500/15 border border-amber-500/30 text-[11px] font-semibold text-amber-400">
+                      <Sparkles className="w-3 h-3" />
+                      100% Face-Preserving Studio Engine
+                    </span>
+                    <span className="text-sm font-black font-mono text-amber-400">
+                      {aiProgress}%
+                    </span>
+                  </div>
+
+                  <div>
+                    <h2 className="text-lg sm:text-xl font-extrabold text-white">
+                      {t.processingTitle}
+                    </h2>
+                    <p className="text-xs text-zinc-400 mt-0.5">
+                      {aiStage === 'composite' ? t.processingComposite : t.processingCutout}
+                    </p>
+                  </div>
+
+                  {/* Smooth Illuminated Progress Bar */}
+                  <div className="w-full h-2.5 rounded-full bg-zinc-800/90 overflow-hidden p-0.5">
+                    <div
+                      className="h-full rounded-full bg-gradient-to-r from-amber-600 via-amber-400 to-yellow-300 shadow-[0_0_12px_rgba(245,158,11,0.7)] transition-[width] duration-75 ease-linear"
+                      style={{ width: `${aiProgress}%` }}
+                    />
+                  </div>
+
+                  {/* 3-Step Live Pipeline Checklist */}
+                  <div className="space-y-2 pt-1">
+                    <div className="flex items-center gap-2.5 text-xs text-emerald-400 font-medium">
+                      <CheckCircle2 className="w-4 h-4 shrink-0" />
+                      <span>High-Resolution Portrait Locked</span>
+                    </div>
+
+                    <div
+                      className={`flex items-center gap-2.5 text-xs font-medium ${
+                        cachedCutoutUrl || aiStage === 'composite' || aiStage === 'done'
+                          ? 'text-emerald-400'
+                          : 'text-amber-300'
+                      }`}
+                    >
+                      {cachedCutoutUrl || aiStage === 'composite' || aiStage === 'done' ? (
+                        <CheckCircle2 className="w-4 h-4 shrink-0" />
+                      ) : (
+                        <Loader2 className="w-4 h-4 shrink-0 animate-spin" />
+                      )}
+                      <span>AI Subject Cutout (Faces 100% Untouched)</span>
+                    </div>
+
+                    <div
+                      className={`flex items-center gap-2.5 text-xs font-medium ${
+                        aiStage === 'done'
+                          ? 'text-emerald-400'
+                          : aiStage === 'composite'
+                          ? 'text-amber-300'
+                          : 'text-zinc-500'
+                      }`}
+                    >
+                      {aiStage === 'done' ? (
+                        <CheckCircle2 className="w-4 h-4 shrink-0" />
+                      ) : aiStage === 'composite' ? (
+                        <Loader2 className="w-4 h-4 shrink-0 animate-spin" />
+                      ) : (
+                        <span className="w-4 h-4 rounded-full border border-zinc-700 inline-block shrink-0" />
+                      )}
+                      <span>300-DPI Backdrop Lighting & AGAM Gold Frame</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
             ) : (
-              <div className="space-y-4">
+              <div className="space-y-4 text-center py-4">
                 <p className="text-sm text-red-400">{processError}</p>
                 <div className="flex items-center justify-center gap-3">
                   <button

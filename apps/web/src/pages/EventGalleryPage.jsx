@@ -13,6 +13,7 @@ import {
   ImagePlus,
   Wifi,
   Sparkles,
+  Printer,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import {
@@ -27,6 +28,7 @@ import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { CameraLoader } from '../components/BrandMark';
 import QrPreviewModal from '../components/QrPreviewModal';
 import CameraDropdown from '../components/CameraDropdown';
+import PrintPhotoModal from '../components/PrintPhotoModal';
 
 export default function EventGalleryPage() {
   const { eventId } = useParams();
@@ -45,6 +47,7 @@ export default function EventGalleryPage() {
   const [qrOpen, setQrOpen] = useState(false);
   const [cameraModalOpen, setCameraModalOpen] = useState(false);
   const [lightboxPhoto, setLightboxPhoto] = useState(null);
+  const [printPhoto, setPrintPhoto] = useState(null);
 
   useEffect(() => {
     if (!authLoading && !user) {
@@ -366,6 +369,15 @@ export default function EventGalleryPage() {
                 <div className="absolute inset-x-0 bottom-0 p-2 bg-gradient-to-t from-black/85 via-black/40 to-transparent opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition flex items-center justify-end gap-1.5">
                   <button
                     type="button"
+                    onClick={() => setPrintPhoto(photo)}
+                    className="h-7 px-2 rounded bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold text-[11px] inline-flex items-center gap-1 shadow"
+                    title="Print 4×6 / Custom Size"
+                  >
+                    <Printer className="w-3.5 h-3.5" />
+                    <span className="hidden xl:inline">Print</span>
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => handleToggleHidden(photo)}
                     className="h-7 w-7 rounded bg-black/70 hover:bg-black text-zinc-200 flex items-center justify-center"
                     title={photo.is_hidden ? 'Show to guests' : 'Hide from guests'}
@@ -403,14 +415,31 @@ export default function EventGalleryPage() {
           className="fixed inset-0 z-50 bg-black/90 flex items-center justify-center p-4"
           onClick={() => setLightboxPhoto(null)}
         >
-          <button
-            type="button"
-            onClick={() => setLightboxPhoto(null)}
-            className="absolute top-4 right-4 text-zinc-300 hover:text-white p-2"
-            aria-label="Close lightbox"
+          <div
+            className="absolute top-4 right-4 flex items-center gap-2.5"
+            onClick={(e) => e.stopPropagation()}
           >
-            <X className="w-6 h-6" />
-          </button>
+            <button
+              type="button"
+              onClick={() => {
+                const target = lightboxPhoto;
+                setLightboxPhoto(null);
+                setPrintPhoto(target);
+              }}
+              className="h-10 px-4 rounded-xl studio-primary-btn text-xs sm:text-sm font-bold inline-flex items-center gap-2 shadow-lg transition"
+            >
+              <Printer className="w-4 h-4" />
+              Print Photo
+            </button>
+            <button
+              type="button"
+              onClick={() => setLightboxPhoto(null)}
+              className="h-10 w-10 rounded-xl bg-zinc-900/90 hover:bg-zinc-800 border border-zinc-700 text-zinc-300 hover:text-white flex items-center justify-center"
+              aria-label="Close lightbox"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
           <img
             src={lightboxPhoto.public_url}
             alt="Full view"
@@ -419,6 +448,14 @@ export default function EventGalleryPage() {
           />
         </div>
       )}
+
+      <PrintPhotoModal
+        photo={printPhoto}
+        event={event}
+        accessToken={accessToken}
+        onClose={() => setPrintPhoto(null)}
+        onEventUpdated={(updated) => setEvent(updated)}
+      />
 
       <QrPreviewModal event={qrOpen ? event : null} onClose={() => setQrOpen(false)} />
     </div>

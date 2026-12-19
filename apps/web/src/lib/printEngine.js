@@ -43,10 +43,11 @@ export function resolvePrintSizeMm(event = {}) {
  * Compatible with thermal dye-sub printers (DNP, Canon SELPHY, Epson, Citizen) and silent
  * kiosk printing when Chrome/Edge is launched with `--kiosk-printing`.
  */
-export function printBoothPhoto({ imageSrc, event = {}, copies = 1 }) {
+export function printBoothPhoto({ imageSrc, event = {}, copies = 1, fitMode = 'cover' }) {
   return new Promise((resolve) => {
     const { preset, widthMm, heightMm } = resolvePrintSizeMm(event);
-    const safeCopies = Math.min(5, Math.max(1, Number(copies) || 1));
+    const safeCopies = Math.min(10, Math.max(1, Number(copies) || 1));
+    const safeFit = fitMode === 'contain' ? 'contain' : 'cover';
 
     const existing = document.getElementById('agam-kiosk-print-frame');
     if (existing) existing.remove();
@@ -122,7 +123,7 @@ export function printBoothPhoto({ imageSrc, event = {}, copies = 1 }) {
     .sheet img {
       width: 100%;
       height: 100%;
-      object-fit: cover;
+      object-fit: ${safeFit};
       display: block;
     }
     .strip-sheet {
