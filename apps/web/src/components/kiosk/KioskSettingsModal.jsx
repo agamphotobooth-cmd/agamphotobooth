@@ -222,22 +222,6 @@ export default function KioskSettingsModal({
               )}
             </div>
 
-            {/* AGAM Branding Frame Toggle */}
-            <label className="flex items-center justify-between gap-3 p-3 rounded-xl bg-[#18181B] border border-zinc-800 cursor-pointer">
-              <div>
-                <div className="text-xs font-medium text-zinc-100">AGAM + Event Print Frame</div>
-                <div className="text-[11px] text-zinc-400">
-                  Adds luxury gold border, event title, date & AGAM signature on final print
-                </div>
-              </div>
-              <input
-                type="checkbox"
-                checked={brandingOverlay}
-                onChange={(e) => setBrandingOverlay(e.target.checked)}
-                className="w-4 h-4 accent-amber-500"
-              />
-            </label>
-
             {/* Operator PIN */}
             <div>
               <label className="text-xs font-medium text-zinc-300 flex items-center gap-1.5">

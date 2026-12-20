@@ -821,7 +821,7 @@ export default function KioskPage() {
               <p className="text-xs sm:text-sm text-zinc-400 mt-1">{t.approveSub}</p>
             </div>
 
-            <div className="rounded-2xl overflow-hidden border-2 border-amber-500/40 bg-black shadow-[0_20px_60px_rgba(0,0,0,0.85)] max-h-[58vh]">
+            <div className="rounded-2xl overflow-hidden border border-zinc-800 bg-black shadow-[0_20px_60px_rgba(0,0,0,0.85)] max-h-[58vh]">
               <img
                 src={finalPortrait.previewUrl}
                 alt="Final AI Studio Portrait"
@@ -940,7 +940,7 @@ export default function KioskPage() {
         {/* STEP 10: SCAN QR TO DOWNLOAD */}
         {step === 10 && finalPortrait && (
           <div className="w-full max-w-4xl mx-auto grid grid-cols-1 md:grid-cols-2 gap-6 items-center bg-[#111113] border border-zinc-800 rounded-3xl p-6 sm:p-8 shadow-2xl">
-            <div className="rounded-2xl overflow-hidden border border-amber-500/30 bg-black flex items-center justify-center">
+            <div className="rounded-2xl overflow-hidden border border-zinc-800 bg-black flex items-center justify-center">
               <img
                 src={finalPortrait.previewUrl}
                 alt="Approved Portrait"

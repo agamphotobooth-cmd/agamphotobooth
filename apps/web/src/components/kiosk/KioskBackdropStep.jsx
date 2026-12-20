@@ -224,7 +224,7 @@ export default function KioskBackdropStep({
             </button>
           </div>
 
-          <div className="relative w-full rounded-xl overflow-hidden bg-[#09090B] border border-amber-500/35 flex items-center justify-center min-h-[260px] max-h-[48vh]">
+          <div className="relative w-full rounded-xl overflow-hidden bg-[#09090B] border border-zinc-800 flex items-center justify-center min-h-[260px] max-h-[48vh]">
             {livePreviewUrl ? (
               <img
                 src={livePreviewUrl}

@@ -143,56 +143,6 @@ function measureSubjectBounds(cutoutImg) {
   };
 }
 
-function drawAgamBrandingFrame(ctx, width, height, event, studioName) {
-  const barH = Math.round(height * 0.068);
-  const barY = height - barH;
-  const borderPad = Math.round(Math.min(width, height) * 0.024);
-
-  ctx.save();
-  // Luxury obsidian bottom footer bar
-  const barGrad = ctx.createLinearGradient(0, barY - barH * 0.25, 0, height);
-  barGrad.addColorStop(0, 'rgba(9, 9, 11, 0)');
-  barGrad.addColorStop(0.25, 'rgba(9, 9, 11, 0.92)');
-  barGrad.addColorStop(1, 'rgba(9, 9, 11, 0.98)');
-  ctx.fillStyle = barGrad;
-  ctx.fillRect(0, barY - barH * 0.25, width, barH * 1.25);
-
-  // Fine gold outer frame & footer divider
-  ctx.strokeStyle = 'rgba(245, 158, 11, 0.48)';
-  ctx.lineWidth = Math.max(2, Math.round(width * 0.0016));
-  ctx.strokeRect(
-    borderPad,
-    borderPad,
-    width - borderPad * 2,
-    height - barH - borderPad * 1.25
-  );
-
-  ctx.strokeStyle = 'rgba(245, 158, 11, 0.7)';
-  ctx.lineWidth = Math.max(1.5, width * 0.0012);
-  ctx.beginPath();
-  ctx.moveTo(borderPad, barY);
-  ctx.lineTo(width - borderPad, barY);
-  ctx.stroke();
-
-  // Event Title on Left
-  const titleFontPx = Math.round(barH * 0.36);
-  const subFontPx = Math.round(barH * 0.22);
-  ctx.fillStyle = '#FAFAFA';
-  ctx.font = `700 ${titleFontPx}px system-ui, -apple-system, Segoe UI, sans-serif`;
-  ctx.textBaseline = 'middle';
-  const eventLabel = (event?.title || 'Wedding Celebration').slice(0, 32);
-  ctx.fillText(eventLabel, borderPad, barY + barH * 0.52);
-
-  // AGAM Wedding Studio Signature on Right
-  const brandRight = (studioName || 'AGAM WEDDING STUDIO').toUpperCase().slice(0, 26);
-  ctx.textAlign = 'right';
-  ctx.fillStyle = '#F59E0B';
-  ctx.font = `800 ${subFontPx}px system-ui, -apple-system, Segoe UI, sans-serif`;
-  const dateSuffix = event?.event_date ? `${event.event_date}  ·  ` : '';
-  ctx.fillText(`${dateSuffix}${brandRight}`, width - borderPad, barY + barH * 0.54);
-  ctx.restore();
-}
-
 async function canvasToMax3MbJpeg(canvas) {
   for (const quality of [0.92, 0.86, 0.78, 0.7, 0.6]) {
     // eslint-disable-next-line no-await-in-loop
@@ -284,9 +234,7 @@ export async function compositeStudioPortrait({
   const { img: cutoutImg, bounds } = await getCutoutWithBounds(cutoutDataUrl);
   const { sx, sy, sw, sh, headCenterOffsetRatio, isHalfBody } = bounds;
 
-  const showBranding = event?.branding_overlay !== false;
-  const bottomFooterReserve = showBranding ? Math.round(height * 0.062) : 0;
-  const availableH = height - bottomFooterReserve;
+  const availableH = height;
 
   // Target natural studio portrait height (prevents shrinking wide-elbow half-body shots on vertical 4x6!)
   const targetHeightRatio =
@@ -348,18 +296,13 @@ export async function compositeStudioPortrait({
   ctx.fillRect(0, 0, width, availableH);
   ctx.restore();
 
-  // 4. Draw 100% Solid Opaque, Unmodified Subject Pixels (Zero Ghosting, Zero Face Alteration)
+  // 4. Draw 100% Solid Opaque, Unmodified Subject Pixels (Zero Ghosting, Zero Face Alteration, Full-Bleed Clean Edge-to-Edge!)
   ctx.save();
   ctx.shadowColor = 'rgba(0, 0, 0, 0.35)';
   ctx.shadowBlur = Math.round(width * 0.014);
   ctx.shadowOffsetY = Math.round(height * 0.004);
   ctx.drawImage(cutoutImg, sx, sy, sw, sh, destX, destY, destW, destH);
   ctx.restore();
-
-  // 5. Optional AGAM & Event Luxury Print Frame Overlay (drawn cleanly at the bottom edge)
-  if (showBranding && !cutoutOnly) {
-    drawAgamBrandingFrame(ctx, width, height, event, studioName);
-  }
 
   if (previewOnly) {
     return {

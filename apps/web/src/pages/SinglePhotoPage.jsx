@@ -118,7 +118,7 @@ export default function SinglePhotoPage() {
           <h1 className="text-xl sm:text-2xl font-extrabold text-white mt-0.5">{event.title}</h1>
         </div>
 
-        <div className="w-full rounded-2xl overflow-hidden border border-amber-500/30 bg-black shadow-2xl">
+        <div className="w-full rounded-2xl overflow-hidden border border-zinc-800 bg-black shadow-2xl">
           <img
             src={photo.public_url}
             alt={event.title}
