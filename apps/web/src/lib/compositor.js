@@ -204,16 +204,62 @@ async function canvasToMax3MbJpeg(canvas) {
   return new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.52));
 }
 
+let cachedCutoutEntry = { src: '', img: null, bounds: null };
+
+async function getCutoutWithBounds(cutoutDataUrl) {
+  if (cachedCutoutEntry.src === cutoutDataUrl && cachedCutoutEntry.img && cachedCutoutEntry.bounds) {
+    return cachedCutoutEntry;
+  }
+  const img = await loadImage(cutoutDataUrl);
+  const bounds = measureSubjectBounds(img);
+  cachedCutoutEntry = { src: cutoutDataUrl, img, bounds };
+  return cachedCutoutEntry;
+}
+
+function drawCutoutSpotlightStage(ctx, width, height) {
+  // Sleek dark obsidian studio stage with subtle checkerboard & warm spotlight so the guest
+  // clearly sees their clean background-removed cutout before picking a backdrop!
+  ctx.fillStyle = '#0c0c10';
+  ctx.fillRect(0, 0, width, height);
+
+  const tile = Math.max(18, Math.round(Math.min(width, height) * 0.032));
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.035)';
+  for (let y = 0; y < height; y += tile) {
+    for (let x = (Math.floor(y / tile) % 2) * tile; x < width; x += tile * 2) {
+      ctx.fillRect(x, y, tile, tile);
+    }
+  }
+
+  const spot = ctx.createRadialGradient(
+    width * 0.5,
+    height * 0.48,
+    width * 0.05,
+    width * 0.5,
+    height * 0.48,
+    Math.max(width, height) * 0.55
+  );
+  spot.addColorStop(0, 'rgba(245, 158, 11, 0.20)');
+  spot.addColorStop(0.55, 'rgba(245, 158, 11, 0.05)');
+  spot.addColorStop(1, 'rgba(0, 0, 0, 0.45)');
+  ctx.fillStyle = spot;
+  ctx.fillRect(0, 0, width, height);
+}
+
 export async function compositeStudioPortrait({
   cutoutDataUrl,
   backdropPreset,
   customBackdropDataUrl,
+  cutoutOnly = false,
+  previewOnly = false,
   groupType = 'solo',
   event = {},
   studioName = 'AGAM WEDDING STUDIO',
 }) {
-  const { width, height, orientation } = getPrintCanvasDimensions(event);
-  const isPortraitCanvas = orientation === 'portrait';
+  const fullDims = getPrintCanvasDimensions(event);
+  const scaleFactor = previewOnly ? 0.5 : 1;
+  const width = Math.round(fullDims.width * scaleFactor);
+  const height = Math.round(fullDims.height * scaleFactor);
+  const isPortraitCanvas = fullDims.orientation === 'portrait';
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
@@ -221,21 +267,22 @@ export async function compositeStudioPortrait({
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
 
-  // 1. Draw Background Layer
-  if (customBackdropDataUrl) {
+  // 1. Draw Background Layer (or Transparent Cutout Studio Stage when cutoutOnly === true)
+  if (cutoutOnly) {
+    drawCutoutSpotlightStage(ctx, width, height);
+  } else if (customBackdropDataUrl) {
     const bgImg = await loadImage(customBackdropDataUrl);
     drawCover(ctx, bgImg, width, height);
   } else if (backdropPreset) {
     const presetCanvas = renderPresetBackdropToCanvas(backdropPreset, width, height);
     ctx.drawImage(presetCanvas, 0, 0, width, height);
   } else {
-    ctx.fillStyle = '#111113';
-    ctx.fillRect(0, 0, width, height);
+    drawCutoutSpotlightStage(ctx, width, height);
   }
 
-  // 2. Load 100% Solid Face-Preserved Foreground Cutout & Compute Smart Portrait Framing
-  const cutoutImg = await loadImage(cutoutDataUrl);
-  const { sx, sy, sw, sh, headCenterOffsetRatio, isHalfBody } = measureSubjectBounds(cutoutImg);
+  // 2. Load Cached 100% Solid Face-Preserved Foreground Cutout & Compute Smart Portrait Framing
+  const { img: cutoutImg, bounds } = await getCutoutWithBounds(cutoutDataUrl);
+  const { sx, sy, sw, sh, headCenterOffsetRatio, isHalfBody } = bounds;
 
   const showBranding = event?.branding_overlay !== false;
   const bottomFooterReserve = showBranding ? Math.round(height * 0.062) : 0;
@@ -310,8 +357,17 @@ export async function compositeStudioPortrait({
   ctx.restore();
 
   // 5. Optional AGAM & Event Luxury Print Frame Overlay (drawn cleanly at the bottom edge)
-  if (showBranding) {
+  if (showBranding && !cutoutOnly) {
     drawAgamBrandingFrame(ctx, width, height, event, studioName);
+  }
+
+  if (previewOnly) {
+    return {
+      blob: null,
+      previewUrl: canvas.toDataURL('image/jpeg', 0.88),
+      width,
+      height,
+    };
   }
 
   const blob = await canvasToMax3MbJpeg(canvas);

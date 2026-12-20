@@ -27,7 +27,7 @@ import {
   confirmPhotoUpload,
 } from '../lib/api';
 import { KIOSK_LANGUAGES, getKioskStrings } from '../i18n/kioskTranslations';
-import { READY_BACKDROPS, getPresetThumbnailDataUrl } from '../data/backdrops';
+import { READY_BACKDROPS } from '../data/backdrops';
 import { preloadBgRemovalEngine, removePhotoBackground } from '../lib/bgRemoval';
 import { compositeStudioPortrait } from '../lib/compositor';
 import { printBoothPhoto, resolvePrintSizeMm } from '../lib/printEngine';
@@ -38,7 +38,7 @@ import KioskSettingsModal from '../components/kiosk/KioskSettingsModal';
 
 // 10 Official Guest Steps:
 // 1: welcome | 2: language | 3: consent | 4: group | 5: capture
-// 6: backdrop | 7: preview | 8: approve | 9: print | 10: qr
+// 6: ai_remove_bg | 7: live_backdrop_studio | 8: approve | 9: print | 10: qr
 
 export default function KioskPage() {
   const { eventId } = useParams();
@@ -60,15 +60,16 @@ export default function KioskPage() {
   const [rawCapture, setRawCapture] = useState(null); // { dataUrl, source }
   const [cachedCutoutUrl, setCachedCutoutUrl] = useState(null);
 
-  const [selectedPresetId, setSelectedPresetId] = useState(READY_BACKDROPS[0].id);
+  const [selectedPresetId, setSelectedPresetId] = useState(null);
   const [customBackdrops, setCustomBackdrops] = useState([]);
   const [selectedCustomId, setSelectedCustomId] = useState(null);
+  const [finalizingMaster, setFinalizingMaster] = useState(false);
 
   const [aiProgress, setAiProgress] = useState(0);
-  const [aiStage, setAiStage] = useState('cutout'); // 'cutout' | 'composite' | 'done'
+  const [aiStage, setAiStage] = useState('cutout'); // 'cutout' | 'done'
   const targetProgressRef = useRef(0);
   const tickCountRef = useRef(0);
-  const readyCompositeRef = useRef(null);
+  const readyCutoutRef = useRef(null);
   const [finalPortrait, setFinalPortrait] = useState(null); // { blob, previewUrl }
   const [processError, setProcessError] = useState('');
 
@@ -155,6 +156,8 @@ export default function KioskPage() {
     setGroupType('solo');
     setRawCapture(null);
     setCachedCutoutUrl(null);
+    setSelectedPresetId(null);
+    setSelectedCustomId(null);
     setFinalPortrait(null);
     setSavedPhoto(null);
     setQrDataUrl('');
@@ -163,9 +166,9 @@ export default function KioskPage() {
     setResetSeconds(45);
   }, []);
 
-  // True 60-FPS smooth 1%-by-1% progress controller (main thread stays unblocked via Web Worker!)
+  // True 60-FPS smooth 1%-by-1% progress controller during Step 6 (AI Background Removal)
   useEffect(() => {
-    if (step !== 7 || processError) return undefined;
+    if (step !== 6 || processError) return undefined;
     let finishedTimeout = null;
 
     const ticker = setInterval(() => {
@@ -175,27 +178,25 @@ export default function KioskPage() {
       setAiProgress((prev) => {
         if (prev >= 100) return 100;
 
-        // When pipeline is 100% complete, glide smoothly +3% per 35ms frame to 100%
         if (target >= 100) {
           const next = Math.min(100, prev + 3);
-          if (next === 100 && !finishedTimeout && readyCompositeRef.current) {
+          if (next === 100 && !finishedTimeout && readyCutoutRef.current) {
             setAiStage('done');
             finishedTimeout = setTimeout(() => {
-              if (readyCompositeRef.current) {
-                setFinalPortrait(readyCompositeRef.current);
-                setStep(8);
+              if (readyCutoutRef.current) {
+                setCachedCutoutUrl(readyCutoutRef.current);
+                setStep(7);
               }
-            }, 220);
+            }, 200);
           }
           return next;
         }
 
         if (prev >= target) return prev;
 
-        // Natural asymptotic pacing while Web Worker neural inference runs (1% increments, never jumps!)
         if (prev < 42) return prev + 1;
         if (prev < 68) return tickCountRef.current % 2 === 0 ? prev + 1 : prev;
-        if (prev < 82) return tickCountRef.current % 3 === 0 ? prev + 1 : prev;
+        if (prev < 84) return tickCountRef.current % 3 === 0 ? prev + 1 : prev;
         return tickCountRef.current % 5 === 0 ? prev + 1 : prev;
       });
     }, 35);
@@ -206,86 +207,81 @@ export default function KioskPage() {
     };
   }, [step, processError]);
 
-  // Step 7: Dedicated Luxury Studio Processing Screen (runs in Web Worker so UI glides 1% -> 100%)
+  // Step 6: Run AI Background Removal ONCE right after capture, then open Step 7 showing the Removed-BG Cutout!
   useEffect(() => {
-    if (step !== 7 || !rawCapture?.dataUrl) return undefined;
+    if (step !== 6 || !rawCapture?.dataUrl) return undefined;
     let active = true;
 
-    async function runPipeline() {
+    async function runCutoutOnly() {
       setProcessError('');
-      readyCompositeRef.current = null;
+      readyCutoutRef.current = null;
       tickCountRef.current = 0;
+      setAiStage('cutout');
       setAiProgress(1);
-      targetProgressRef.current = 86;
+      targetProgressRef.current = 88;
 
       await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
       if (!active) return;
 
       try {
-        let cutout = cachedCutoutUrl;
-        if (!cutout) {
-          setAiStage('cutout');
-          cutout = await removePhotoBackground(rawCapture.dataUrl, {
-            accessToken,
-            cloudBgEnabled,
-            onProgress: (pct) => {
-              if (active) {
-                targetProgressRef.current = Math.max(targetProgressRef.current, Math.min(88, pct));
-              }
-            },
-          });
-          if (!active) return;
-          setCachedCutoutUrl(cutout);
-        }
-
-        setAiStage('composite');
-        targetProgressRef.current = 94;
-
-        const activeCustom = selectedCustomId
-          ? customBackdrops.find((c) => c.id === selectedCustomId)
-          : null;
-        const activePreset = !activeCustom
-          ? READY_BACKDROPS.find((b) => b.id === selectedPresetId) || READY_BACKDROPS[0]
-          : null;
-
-        const composited = await compositeStudioPortrait({
-          cutoutDataUrl: cutout,
-          backdropPreset: activePreset,
-          customBackdropDataUrl: activeCustom?.dataUrl || null,
-          groupType,
-          event,
-          studioName,
+        const cutout = await removePhotoBackground(rawCapture.dataUrl, {
+          accessToken,
+          cloudBgEnabled,
+          onProgress: (pct) => {
+            if (active) {
+              targetProgressRef.current = Math.max(targetProgressRef.current, Math.min(92, pct));
+            }
+          },
         });
-
         if (!active) return;
-        readyCompositeRef.current = composited;
+        readyCutoutRef.current = cutout;
         targetProgressRef.current = 100;
       } catch (err) {
         if (active) {
           setProcessError(
-            err?.message || 'AI processing failed. Please retake or pick another photo.'
+            err?.message || 'AI background removal failed. Please retake or pick another photo.'
           );
         }
       }
     }
 
-    runPipeline();
+    runCutoutOnly();
     return () => {
       active = false;
     };
-  }, [
-    step,
-    rawCapture,
-    cachedCutoutUrl,
-    selectedPresetId,
-    selectedCustomId,
-    customBackdrops,
-    groupType,
-    event,
-    studioName,
-    accessToken,
-    cloudBgEnabled,
-  ]);
+  }, [step, rawCapture, accessToken, cloudBgEnabled]);
+
+  // Step 7 -> Finalize chosen backdrop into full 300-DPI print master & open Step 8 (Approve)
+  const handleFinalizeBackdrop = async () => {
+    if (!cachedCutoutUrl || (!selectedPresetId && !selectedCustomId)) return;
+    setFinalizingMaster(true);
+    setProcessError('');
+    try {
+      const activeCustom = selectedCustomId
+        ? customBackdrops.find((c) => c.id === selectedCustomId)
+        : null;
+      const activePreset = !activeCustom
+        ? READY_BACKDROPS.find((b) => b.id === selectedPresetId) || READY_BACKDROPS[0]
+        : null;
+
+      const composited = await compositeStudioPortrait({
+        cutoutDataUrl: cachedCutoutUrl,
+        backdropPreset: activePreset,
+        customBackdropDataUrl: activeCustom?.dataUrl || null,
+        previewOnly: false,
+        groupType,
+        event,
+        studioName,
+      });
+
+      setFinalPortrait(composited);
+      setStep(8);
+    } catch (err) {
+      setProcessError(err?.message || 'Failed to render final 300-DPI portrait.');
+    } finally {
+      setFinalizingMaster(false);
+    }
+  };
 
   // Step 8 -> Approve Final Photo, Upload 300-DPI JPEG to Supabase, and build Instant Single-Photo QR
   const handleApprovePortrait = async () => {
@@ -373,22 +369,6 @@ export default function KioskPage() {
     }, 1000);
     return () => clearInterval(timer);
   }, [step, resetForNextGuest]);
-
-  const activeBackdropThumb = useMemo(() => {
-    if (selectedCustomId) {
-      return customBackdrops.find((c) => c.id === selectedCustomId)?.dataUrl || '';
-    }
-    const preset = READY_BACKDROPS.find((b) => b.id === selectedPresetId) || READY_BACKDROPS[0];
-    return getPresetThumbnailDataUrl(preset);
-  }, [selectedCustomId, customBackdrops, selectedPresetId]);
-
-  const activeBackdropName = useMemo(() => {
-    if (selectedCustomId) {
-      return customBackdrops.find((c) => c.id === selectedCustomId)?.prompt || 'Custom AI Backdrop';
-    }
-    const preset = READY_BACKDROPS.find((b) => b.id === selectedPresetId) || READY_BACKDROPS[0];
-    return preset.name[lang] || preset.name.en;
-  }, [selectedCustomId, customBackdrops, selectedPresetId, lang]);
 
   if (authLoading || bootLoading) {
     return (
@@ -649,6 +629,9 @@ export default function KioskPage() {
             onCaptured={({ dataUrl, source }) => {
               setRawCapture({ dataUrl, source });
               setCachedCutoutUrl(null);
+              // Start with null preset so Step 7 displays their clean Removed-BG Cutout first!
+              setSelectedPresetId(null);
+              setSelectedCustomId(null);
               setFinalPortrait(null);
               setStep(6);
             }}
@@ -656,34 +639,8 @@ export default function KioskPage() {
           />
         )}
 
-        {/* STEP 6: SELECT AI BACKDROP (20 READY-MADE + CUSTOM AI GENERATOR) */}
+        {/* STEP 6: AI BACKGROUND REMOVAL OPTICAL SCANNER (RUNS ONCE IMMEDIATELY AFTER CAPTURE) */}
         {step === 6 && (
-          <KioskBackdropStep
-            t={t}
-            lang={lang}
-            event={event}
-            accessToken={accessToken}
-            selectedPresetId={selectedPresetId}
-            customBackdrops={customBackdrops}
-            selectedCustomId={selectedCustomId}
-            onSelectPreset={(presetId) => {
-              setSelectedCustomId(null);
-              setSelectedPresetId(presetId);
-            }}
-            onSelectCustom={(customId) => {
-              setSelectedCustomId(customId);
-            }}
-            onAddCustomBackdrop={(item) => {
-              setCustomBackdrops((prev) => [item, ...prev]);
-              setSelectedCustomId(item.id);
-            }}
-            onContinue={() => setStep(7)}
-            onBack={() => setStep(5)}
-          />
-        )}
-
-        {/* STEP 7: LUXURY STUDIO OPTICAL SCANNER & COMPOSITE PREVIEW */}
-        {step === 7 && (
           <div className="w-full max-w-2xl mx-auto rounded-3xl bg-[#111113]/95 border border-zinc-800/90 p-5 sm:p-7 shadow-[0_25px_70px_rgba(0,0,0,0.85)]">
             {!processError ? (
               <div className="grid grid-cols-1 sm:grid-cols-12 gap-5 items-center">
@@ -698,39 +655,23 @@ export default function KioskPage() {
                   )}
                   <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-black/30" />
 
-                  {/* Corner Viewfinder Brackets */}
                   <span className="absolute top-2.5 left-2.5 w-4 h-4 border-t-2 border-l-2 border-amber-400 rounded-tl-sm" />
                   <span className="absolute top-2.5 right-2.5 w-4 h-4 border-t-2 border-r-2 border-amber-400 rounded-tr-sm" />
                   <span className="absolute bottom-2.5 left-2.5 w-4 h-4 border-b-2 border-l-2 border-amber-400 rounded-bl-sm" />
                   <span className="absolute bottom-2.5 right-2.5 w-4 h-4 border-b-2 border-r-2 border-amber-400 rounded-br-sm" />
 
-                  {/* Animated Golden Optical Laser Beam */}
                   <div
                     className="absolute inset-x-0 h-1 bg-gradient-to-r from-transparent via-amber-400 to-transparent shadow-[0_0_18px_4px_rgba(245,158,11,0.85)] animate-laser-scan"
                     aria-hidden="true"
                   />
-
-                  {/* Selected Backdrop Mini Preview Chip */}
-                  {activeBackdropThumb && (
-                    <div className="absolute bottom-2.5 inset-x-2.5 flex items-center gap-2 p-1.5 rounded-xl bg-black/80 border border-zinc-700/80 backdrop-blur-md">
-                      <img
-                        src={activeBackdropThumb}
-                        alt=""
-                        className="w-8 h-6 rounded object-cover border border-amber-400/50 shrink-0"
-                      />
-                      <span className="text-[10px] font-semibold text-zinc-200 truncate">
-                        {activeBackdropName}
-                      </span>
-                    </div>
-                  )}
                 </div>
 
-                {/* Right-hand Live Studio Pipeline Telemetry */}
+                {/* Live Studio Cutout Progress Telemetry */}
                 <div className="sm:col-span-7 space-y-4 text-left">
                   <div className="flex items-center justify-between gap-2">
                     <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-500/15 border border-amber-500/30 text-[11px] font-semibold text-amber-400">
                       <Sparkles className="w-3 h-3" />
-                      100% Face-Preserving Studio Engine
+                      100% Face-Preserving AI Cutout
                     </span>
                     <span className="text-sm font-black font-mono text-amber-400">
                       {aiProgress}%
@@ -742,11 +683,10 @@ export default function KioskPage() {
                       {t.processingTitle}
                     </h2>
                     <p className="text-xs text-zinc-400 mt-0.5">
-                      {aiStage === 'composite' ? t.processingComposite : t.processingCutout}
+                      {aiStage === 'done' ? t.processingComposite : t.processingCutout}
                     </p>
                   </div>
 
-                  {/* Smooth Illuminated Progress Bar */}
                   <div className="w-full h-2.5 rounded-full bg-zinc-800/90 overflow-hidden p-0.5">
                     <div
                       className="h-full rounded-full bg-gradient-to-r from-amber-600 via-amber-400 to-yellow-300 shadow-[0_0_12px_rgba(245,158,11,0.7)] transition-[width] duration-75 ease-linear"
@@ -754,7 +694,6 @@ export default function KioskPage() {
                     />
                   </div>
 
-                  {/* 3-Step Live Pipeline Checklist */}
                   <div className="space-y-2 pt-1">
                     <div className="flex items-center gap-2.5 text-xs text-emerald-400 font-medium">
                       <CheckCircle2 className="w-4 h-4 shrink-0" />
@@ -763,36 +702,28 @@ export default function KioskPage() {
 
                     <div
                       className={`flex items-center gap-2.5 text-xs font-medium ${
-                        cachedCutoutUrl || aiStage === 'composite' || aiStage === 'done'
-                          ? 'text-emerald-400'
-                          : 'text-amber-300'
-                      }`}
-                    >
-                      {cachedCutoutUrl || aiStage === 'composite' || aiStage === 'done' ? (
-                        <CheckCircle2 className="w-4 h-4 shrink-0" />
-                      ) : (
-                        <Loader2 className="w-4 h-4 shrink-0 animate-spin" />
-                      )}
-                      <span>AI Subject Cutout (Faces 100% Untouched)</span>
-                    </div>
-
-                    <div
-                      className={`flex items-center gap-2.5 text-xs font-medium ${
-                        aiStage === 'done'
-                          ? 'text-emerald-400'
-                          : aiStage === 'composite'
-                          ? 'text-amber-300'
-                          : 'text-zinc-500'
+                        aiStage === 'done' ? 'text-emerald-400' : 'text-amber-300'
                       }`}
                     >
                       {aiStage === 'done' ? (
                         <CheckCircle2 className="w-4 h-4 shrink-0" />
-                      ) : aiStage === 'composite' ? (
+                      ) : (
                         <Loader2 className="w-4 h-4 shrink-0 animate-spin" />
+                      )}
+                      <span>Removing Real Background (Faces 100% Untouched)</span>
+                    </div>
+
+                    <div
+                      className={`flex items-center gap-2.5 text-xs font-medium ${
+                        aiStage === 'done' ? 'text-emerald-400' : 'text-zinc-500'
+                      }`}
+                    >
+                      {aiStage === 'done' ? (
+                        <CheckCircle2 className="w-4 h-4 shrink-0" />
                       ) : (
                         <span className="w-4 h-4 rounded-full border border-zinc-700 inline-block shrink-0" />
                       )}
-                      <span>300-DPI Backdrop Lighting & AGAM Gold Frame</span>
+                      <span>Opening Live Backdrop Try-On Studio</span>
                     </div>
                   </div>
                 </div>
@@ -804,21 +735,48 @@ export default function KioskPage() {
                   <button
                     type="button"
                     onClick={() => setStep(5)}
-                    className="h-11 px-5 rounded-xl bg-zinc-800 text-xs font-semibold text-white"
-                  >
-                    {t.retakeBtn}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setStep(6)}
                     className="h-11 px-5 rounded-xl studio-primary-btn text-xs font-semibold"
                   >
-                    {t.changeBackdropBtn}
+                    {t.retakeBtn}
                   </button>
                 </div>
               </div>
             )}
           </div>
+        )}
+
+        {/* STEP 7: LIVE BACKDROP TRY-ON STUDIO (SHOWS REMOVED-BG CUTOUT FIRST, THEN LIVE BACKDROP SWAPS!) */}
+        {step === 7 && cachedCutoutUrl && (
+          <KioskBackdropStep
+            t={t}
+            lang={lang}
+            event={event}
+            studioName={studioName}
+            groupType={groupType}
+            cutoutDataUrl={cachedCutoutUrl}
+            accessToken={accessToken}
+            selectedPresetId={selectedPresetId}
+            customBackdrops={customBackdrops}
+            selectedCustomId={selectedCustomId}
+            onSelectCutoutOnly={() => {
+              setSelectedPresetId(null);
+              setSelectedCustomId(null);
+            }}
+            onSelectPreset={(presetId) => {
+              setSelectedCustomId(null);
+              setSelectedPresetId(presetId);
+            }}
+            onSelectCustom={(customId) => {
+              setSelectedCustomId(customId);
+            }}
+            onAddCustomBackdrop={(item) => {
+              setCustomBackdrops((prev) => [item, ...prev]);
+              setSelectedCustomId(item.id);
+            }}
+            onFinalize={handleFinalizeBackdrop}
+            onRetake={() => setStep(5)}
+            finalizing={finalizingMaster}
+          />
         )}
 
         {/* STEP 8: APPROVE FINAL IMAGE */}
@@ -853,7 +811,7 @@ export default function KioskPage() {
               <button
                 type="button"
                 disabled={approvingUpload}
-                onClick={() => setStep(6)}
+                onClick={() => setStep(7)}
                 className="h-12 px-5 rounded-xl bg-[#18181B] hover:bg-zinc-800 border border-zinc-700 text-sm font-semibold text-amber-300 inline-flex items-center gap-2 transition disabled:opacity-50"
               >
                 <ImageIcon className="w-4 h-4" />
