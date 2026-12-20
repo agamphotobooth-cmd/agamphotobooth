@@ -1,22 +1,52 @@
-import { preload, removeBackground } from '@imgly/background-removal';
+import { AutoModel, AutoProcessor, RawImage, env } from '@huggingface/transformers';
 
-function getWorkerConfig(onProgress) {
-  return {
-    model: 'isnet_quint8',
-    device: 'cpu',
-    proxyToWorker: false, // Already running inside our dedicated Web Worker!
-    output: {
-      format: 'image/png',
-      quality: 1,
-    },
-    ...(onProgress
-      ? {
-          progress: (key, current, total) => {
-            onProgress({ key, current, total });
-          },
-        }
-      : {}),
-  };
+// Fetch directly from Hugging Face CDN and cache in browser Cache Storage (never probe /models/* on Vercel)
+env.allowLocalModels = false;
+env.allowRemoteModels = true;
+
+const MODEL_ID = 'briaai/RMBG-1.4';
+
+let enginePromise = null;
+
+function loadBriaEngine(onProgress) {
+  if (enginePromise) return enginePromise;
+
+  enginePromise = (async () => {
+    const [model, processor] = await Promise.all([
+      AutoModel.from_pretrained(MODEL_ID, {
+        config: { model_type: 'custom' },
+        dtype: 'q8',
+        device: 'wasm',
+        progress_callback: (info) => {
+          if (onProgress && info?.status === 'progress' && Number.isFinite(info?.progress)) {
+            onProgress({ pct: info.progress });
+          }
+        },
+      }),
+      AutoProcessor.from_pretrained(MODEL_ID, {
+        config: {
+          do_normalize: true,
+          do_pad: false,
+          do_rescale: true,
+          do_resize: true,
+          image_mean: [0.5, 0.5, 0.5],
+          feature_extractor_type: 'ImageFeatureExtractor',
+          image_std: [1, 1, 1],
+          resample: 2,
+          rescale_factor: 0.00392156862745098,
+          size: { width: 1024, height: 1024 },
+        },
+      }),
+    ]);
+
+    return { model, processor };
+  })().catch((err) => {
+    // Allow retry if initial network fetch was interrupted
+    enginePromise = null;
+    throw err;
+  });
+
+  return enginePromise;
 }
 
 self.onmessage = async (event) => {
@@ -24,29 +54,102 @@ self.onmessage = async (event) => {
 
   if (type === 'preload') {
     try {
-      await preload(getWorkerConfig());
+      await loadBriaEngine();
       self.postMessage({ id, type: 'preload-done', ok: true });
     } catch (err) {
-      self.postMessage({ id, type: 'preload-done', ok: false, error: err?.message || 'Preload failed' });
+      self.postMessage({
+        id,
+        type: 'preload-done',
+        ok: false,
+        error: err?.message || 'RMBG-1.4 preload failed',
+      });
     }
     return;
   }
 
   if (type === 'segment') {
     try {
-      const maskBlob = await removeBackground(
-        blob,
-        getWorkerConfig(({ key, current, total }) => {
-          self.postMessage({ id, type: 'progress', key, current, total });
-        })
+      const { model, processor } = await loadBriaEngine(({ pct }) => {
+        self.postMessage({ id, type: 'progress', pct });
+      });
+
+      const image = await RawImage.fromBlob(blob);
+      const { pixel_values } = await processor(image);
+      const outputs = await model({ input: pixel_values });
+
+      const outTensor = outputs.output || Object.values(outputs)[0];
+      if (!outTensor?.data) {
+        throw new Error('RMBG-1.4 returned empty segmentation tensor.');
+      }
+
+      const dims = outTensor.dims || [1, 1, 1024, 1024];
+      const maskH = dims[dims.length - 2] || 1024;
+      const maskW = dims[dims.length - 1] || 1024;
+      const pixelCount = maskW * maskH;
+      const raw = outTensor.data;
+
+      // Official BRIA min-max matte normalization across [0..1]
+      let minVal = Infinity;
+      let maxVal = -Infinity;
+      for (let i = 0; i < pixelCount; i += 1) {
+        const v = raw[i];
+        if (v < minVal) minVal = v;
+        if (v > maxVal) maxVal = v;
+      }
+      const range = maxVal - minVal;
+
+      const rgba = new Uint8ClampedArray(pixelCount * 4);
+      if (range < 1e-5) {
+        for (let i = 0; i < pixelCount; i += 1) {
+          const o = i * 4;
+          rgba[o] = 255;
+          rgba[o + 1] = 255;
+          rgba[o + 2] = 255;
+          rgba[o + 3] = 255;
+        }
+      } else {
+        // Portrait-tuned alpha curve:
+        // <= 0.11 -> 0   (strips faint background chair/wall residue)
+        // >= 0.58 -> 255 (100% solid opaque faces, clothing & arms)
+        // 0.11..0.58 -> smooth Hermite feathering for natural hair strands & saree edges
+        const LOW = 0.11;
+        const HIGH = 0.58;
+        const SPAN = HIGH - LOW;
+
+        for (let i = 0; i < pixelCount; i += 1) {
+          const norm = (raw[i] - minVal) / range;
+          let alpha = 0;
+          if (norm >= HIGH) {
+            alpha = 255;
+          } else if (norm > LOW) {
+            const t = (norm - LOW) / SPAN;
+            alpha = Math.round(t * t * (3 - 2 * t) * 255);
+          }
+          const o = i * 4;
+          rgba[o] = 255;
+          rgba[o + 1] = 255;
+          rgba[o + 2] = 255;
+          rgba[o + 3] = alpha;
+        }
+      }
+
+      self.postMessage(
+        {
+          id,
+          type: 'result',
+          ok: true,
+          maskBuffer: rgba.buffer,
+          maskW,
+          maskH,
+        },
+        [rgba.buffer]
       );
-      self.postMessage({ id, type: 'result', ok: true, maskBlob });
     } catch (err) {
       self.postMessage({
         id,
         type: 'result',
         ok: false,
-        error: err?.message || 'Worker background removal failed.',
+        error: err?.message || 'BRIA RMBG-1.4 background removal failed.',
       });
     }
   }

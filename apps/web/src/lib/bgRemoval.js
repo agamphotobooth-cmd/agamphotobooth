@@ -4,10 +4,6 @@ let workerInstance = null;
 let jobCounter = 0;
 const pendingJobs = new Map();
 
-function canUseDedicatedWorker() {
-  return typeof Worker !== 'undefined' && typeof OffscreenCanvas !== 'undefined';
-}
-
 function getOrCreateWorker() {
   if (workerInstance) return workerInstance;
   const worker = new Worker(new URL('./bgRemoval.worker.js', import.meta.url), {
@@ -15,20 +11,27 @@ function getOrCreateWorker() {
   });
 
   worker.onmessage = (event) => {
-    const { id, type, ok, maskBlob, error, current, total } = event.data || {};
+    const { id, type, ok, maskBuffer, maskW, maskH, error, pct } = event.data || {};
     const entry = pendingJobs.get(id);
     if (!entry) return;
 
     if (type === 'progress') {
-      if (total > 0 && entry.onProgress) {
-        entry.onProgress(Math.min(82, 16 + Math.round((current / total) * 66)));
+      if (Number.isFinite(pct) && entry.onProgress) {
+        entry.onProgress(Math.min(82, 14 + Math.round(pct * 0.68)));
       }
       return;
     }
 
-    if (type === 'preload-done' || type === 'result') {
+    if (type === 'preload-done') {
       pendingJobs.delete(id);
-      if (ok) entry.resolve(maskBlob);
+      if (ok) entry.resolve(true);
+      else entry.reject(new Error(error || 'Preload failed.'));
+      return;
+    }
+
+    if (type === 'result') {
+      pendingJobs.delete(id);
+      if (ok) entry.resolve({ maskBuffer, maskW, maskH });
       else entry.reject(new Error(error || 'Background worker failed.'));
     }
   };
@@ -57,14 +60,16 @@ function runWorkerRequest(type, payload = {}, onProgress) {
 let preloadStarted = false;
 
 /**
- * Warms up the dedicated background worker & caches the quantized ONNX model on Step 1
+ * Warms up the BRIA RMBG-1.4 background worker & caches the quantized ONNX model on Step 1
  * with zero main-thread CPU impact.
  */
 export function preloadBgRemovalEngine() {
   if (preloadStarted) return;
   preloadStarted = true;
-  if (canUseDedicatedWorker()) {
-    runWorkerRequest('preload').catch(() => {});
+  if (typeof Worker !== 'undefined') {
+    runWorkerRequest('preload').catch(() => {
+      preloadStarted = false;
+    });
   }
 }
 
@@ -78,7 +83,7 @@ function loadImage(src) {
   });
 }
 
-async function prepareForSegmentation(sourceDataUrl, maxEdge = 1024) {
+async function prepareForSegmentation(sourceDataUrl, maxEdge = 1280) {
   const img = await loadImage(sourceDataUrl);
   const srcW = img.naturalWidth || img.width;
   const srcH = img.naturalHeight || img.height;
@@ -90,78 +95,131 @@ async function prepareForSegmentation(sourceDataUrl, maxEdge = 1024) {
   canvas.width = w;
   canvas.height = h;
   const ctx = canvas.getContext('2d');
-  ctx.filter = 'brightness(1.08) contrast(1.06)';
   ctx.drawImage(img, 0, 0, w, h);
-  ctx.filter = 'none';
 
-  const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.92));
+  const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.94));
   return { blob, canvas, originalImg: img };
 }
 
 /**
- * Boosts soft foreground alpha probabilities to 100% solid opacity so arms, dark shirts,
- * and sarees never become see-through, with an empty-mask safety net.
+ * Removes tiny disconnected background clutter islands (e.g., distant wall lamp or chair corner
+ * specks) while preserving 100% of Solo, Couple, or Group subjects.
  */
-function solidifyAlphaMatte(maskImg) {
-  const mw = maskImg.naturalWidth || maskImg.width;
-  const mh = maskImg.naturalHeight || maskImg.height;
-  const c = document.createElement('canvas');
-  c.width = mw;
-  c.height = mh;
-  const ctx = c.getContext('2d');
-  ctx.drawImage(maskImg, 0, 0, mw, mh);
+function cleanStrayIslandsOnMask(maskCanvas) {
+  const mw = maskCanvas.width;
+  const mh = maskCanvas.height;
+  const gridW = 256;
+  const gridH = 256;
 
-  const imgData = ctx.getImageData(0, 0, mw, mh);
-  const d = imgData.data;
+  const small = document.createElement('canvas');
+  small.width = gridW;
+  small.height = gridH;
+  const sCtx = small.getContext('2d');
+  sCtx.drawImage(maskCanvas, 0, 0, gridW, gridH);
+  const sData = sCtx.getImageData(0, 0, gridW, gridH);
+  const alphaArr = sData.data;
 
-  let maxAlpha = 0;
-  for (let i = 3; i < d.length; i += 4) {
-    if (d[i] > maxAlpha) maxAlpha = d[i];
-  }
+  const labels = new Int32Array(gridW * gridH);
+  const compAreas = [0];
+  let nextLabel = 1;
+  const queue = new Int32Array(gridW * gridH);
 
-  if (maxAlpha < 10) {
-    for (let i = 3; i < d.length; i += 4) {
-      d[i] = 255;
+  for (let idx = 0; idx < gridW * gridH; idx += 1) {
+    if (labels[idx] === 0 && alphaArr[idx * 4 + 3] > 32) {
+      const lbl = nextLabel++;
+      let head = 0;
+      let tail = 0;
+      queue[tail++] = idx;
+      labels[idx] = lbl;
+      let area = 0;
+
+      while (head < tail) {
+        const cur = queue[head++];
+        area += 1;
+        const cx = cur % gridW;
+        const cy = (cur - cx) / gridW;
+
+        if (cx > 0) {
+          const n = cur - 1;
+          if (labels[n] === 0 && alphaArr[n * 4 + 3] > 32) {
+            labels[n] = lbl;
+            queue[tail++] = n;
+          }
+        }
+        if (cx < gridW - 1) {
+          const n = cur + 1;
+          if (labels[n] === 0 && alphaArr[n * 4 + 3] > 32) {
+            labels[n] = lbl;
+            queue[tail++] = n;
+          }
+        }
+        if (cy > 0) {
+          const n = cur - gridW;
+          if (labels[n] === 0 && alphaArr[n * 4 + 3] > 32) {
+            labels[n] = lbl;
+            queue[tail++] = n;
+          }
+        }
+        if (cy < gridH - 1) {
+          const n = cur + gridW;
+          if (labels[n] === 0 && alphaArr[n * 4 + 3] > 32) {
+            labels[n] = lbl;
+            queue[tail++] = n;
+          }
+        }
+      }
+      compAreas[lbl] = area;
     }
-    ctx.putImageData(imgData, 0, 0);
-    return c;
   }
 
-  const LOW = 18;
-  const HIGH = 68;
-  const SPAN = HIGH - LOW;
-  const normFactor = 255 / maxAlpha;
+  let maxArea = 0;
+  for (let l = 1; l < compAreas.length; l += 1) {
+    if (compAreas[l] > maxArea) maxArea = compAreas[l];
+  }
 
-  let opaquePixels = 0;
-  for (let i = 3; i < d.length; i += 4) {
-    const a = Math.min(255, d[i] * normFactor);
-    if (a <= LOW) {
-      d[i] = 0;
-    } else if (a >= HIGH) {
-      d[i] = 255;
-      opaquePixels += 1;
-    } else {
-      const t = (a - LOW) / SPAN;
-      const smooth = t * t * (3 - 2 * t);
-      d[i] = Math.round(smooth * 255);
-      if (d[i] > 128) opaquePixels += 1;
+  // Keep any component >= 3% of the primary person's size (keeps every person, raised hand, or prop,
+  // while erasing tiny stray background dust blobs!)
+  if (maxArea > 120 && compAreas.length > 2) {
+    const minKeepArea = Math.max(24, Math.round(maxArea * 0.03));
+    let removedAny = false;
+    for (let idx = 0; idx < gridW * gridH; idx += 1) {
+      const lbl = labels[idx];
+      if (lbl > 0 && compAreas[lbl] < minKeepArea) {
+        alphaArr[idx * 4 + 3] = 0;
+        removedAny = true;
+      } else if (lbl > 0) {
+        alphaArr[idx * 4 + 3] = 255;
+      }
+    }
+
+    if (removedAny) {
+      sCtx.putImageData(sData, 0, 0);
+      const keepGate = document.createElement('canvas');
+      keepGate.width = mw;
+      keepGate.height = mh;
+      const kCtx = keepGate.getContext('2d');
+      kCtx.filter = 'blur(4px)';
+      kCtx.drawImage(small, 0, 0, mw, mh);
+      kCtx.filter = 'none';
+
+      const mCtx = maskCanvas.getContext('2d');
+      mCtx.globalCompositeOperation = 'destination-in';
+      mCtx.drawImage(keepGate, 0, 0, mw, mh);
+      mCtx.globalCompositeOperation = 'source-over';
     }
   }
-
-  const totalPixels = mw * mh;
-  if (opaquePixels < totalPixels * 0.008) {
-    for (let i = 3; i < d.length; i += 4) {
-      d[i] = 255;
-    }
-  }
-
-  ctx.putImageData(imgData, 0, 0);
-  return c;
 }
 
-async function applyMaskToFullResolutionOriginal(originalImg, maskSourceUrl) {
-  const maskImg = await loadImage(maskSourceUrl);
-  const solidifiedMask = solidifyAlphaMatte(maskImg);
+async function applyRawMaskBufferToOriginal(originalImg, maskBuffer, maskW, maskH) {
+  const rawMaskCanvas = document.createElement('canvas');
+  rawMaskCanvas.width = maskW;
+  rawMaskCanvas.height = maskH;
+  const rawCtx = rawMaskCanvas.getContext('2d');
+  const imgData = new ImageData(new Uint8ClampedArray(maskBuffer), maskW, maskH);
+  rawCtx.putImageData(imgData, 0, 0);
+
+  // Strip disconnected tiny background room specks
+  cleanStrayIslandsOnMask(rawMaskCanvas);
 
   const fullW = originalImg.naturalWidth || originalImg.width;
   const fullH = originalImg.naturalHeight || originalImg.height;
@@ -172,8 +230,8 @@ async function applyMaskToFullResolutionOriginal(originalImg, maskSourceUrl) {
   const maskCtx = maskCanvas.getContext('2d');
   maskCtx.imageSmoothingEnabled = true;
   maskCtx.imageSmoothingQuality = 'high';
-  maskCtx.filter = 'blur(0.9px)';
-  maskCtx.drawImage(solidifiedMask, 0, 0, fullW, fullH);
+  maskCtx.filter = 'blur(0.8px)';
+  maskCtx.drawImage(rawMaskCanvas, 0, 0, fullW, fullH);
   maskCtx.filter = 'none';
 
   const outCanvas = document.createElement('canvas');
@@ -188,60 +246,50 @@ async function applyMaskToFullResolutionOriginal(originalImg, maskSourceUrl) {
   return outCanvas.toDataURL('image/png');
 }
 
+async function applyCloudMaskUrlToOriginal(originalImg, maskSourceUrl) {
+  const maskImg = await loadImage(maskSourceUrl);
+  const fullW = originalImg.naturalWidth || originalImg.width;
+  const fullH = originalImg.naturalHeight || originalImg.height;
+
+  const outCanvas = document.createElement('canvas');
+  outCanvas.width = fullW;
+  outCanvas.height = fullH;
+  const outCtx = outCanvas.getContext('2d');
+  outCtx.drawImage(originalImg, 0, 0, fullW, fullH);
+  outCtx.globalCompositeOperation = 'destination-in';
+  outCtx.drawImage(maskImg, 0, 0, fullW, fullH);
+  outCtx.globalCompositeOperation = 'source-over';
+
+  return outCanvas.toDataURL('image/png');
+}
+
 export async function removePhotoBackground(
   sourceDataUrl,
   { accessToken, cloudBgEnabled = false, onProgress } = {}
 ) {
   onProgress?.(6);
-  const { blob, canvas, originalImg } = await prepareForSegmentation(sourceDataUrl, 1024);
+  const { blob, canvas, originalImg } = await prepareForSegmentation(sourceDataUrl, 1280);
   onProgress?.(14);
 
   if (cloudBgEnabled && accessToken) {
     try {
-      const base64 = canvas.toDataURL('image/jpeg', 0.9);
+      const base64 = canvas.toDataURL('image/jpeg', 0.92);
       const cloudRes = await requestCloudBgRemoval(accessToken, base64);
       if (cloudRes?.mode === 'cloud' && cloudRes?.dataUrl) {
-        onProgress?.(88);
-        const hiResCutout = await applyMaskToFullResolutionOriginal(originalImg, cloudRes.dataUrl);
+        onProgress?.(90);
+        const hiResCutout = await applyCloudMaskUrlToOriginal(originalImg, cloudRes.dataUrl);
         onProgress?.(100);
         return hiResCutout;
       }
     } catch {
-      // Fall through cleanly to dedicated Worker AI
+      // Fall through cleanly to BRIA RMBG-1.4 Worker
     }
   }
 
-  let maskBlob;
-  if (canUseDedicatedWorker()) {
-    try {
-      maskBlob = await runWorkerRequest('segment', { blob }, onProgress);
-    } catch {
-      // Fallback to main-thread import only if Worker fails
-      const imglyModule = await import('@imgly/background-removal');
-      const removeBackground = imglyModule.removeBackground || imglyModule.default;
-      maskBlob = await removeBackground(blob, {
-        model: 'isnet_quint8',
-        device: 'cpu',
-        output: { format: 'image/png', quality: 1 },
-      });
-    }
-  } else {
-    const imglyModule = await import('@imgly/background-removal');
-    const removeBackground = imglyModule.removeBackground || imglyModule.default;
-    maskBlob = await removeBackground(blob, {
-      model: 'isnet_quint8',
-      device: 'cpu',
-      output: { format: 'image/png', quality: 1 },
-    });
-  }
+  const { maskBuffer, maskW, maskH } = await runWorkerRequest('segment', { blob }, onProgress);
+  onProgress?.(92);
 
-  onProgress?.(90);
-  const tempUrl = URL.createObjectURL(maskBlob);
-  try {
-    const hiResCutout = await applyMaskToFullResolutionOriginal(originalImg, tempUrl);
-    onProgress?.(100);
-    return hiResCutout;
-  } finally {
-    URL.revokeObjectURL(tempUrl);
-  }
+  const hiResCutout = await applyRawMaskBufferToOriginal(originalImg, maskBuffer, maskW, maskH);
+  onProgress?.(100);
+  return hiResCutout;
 }
