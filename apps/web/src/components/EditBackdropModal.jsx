@@ -336,6 +336,7 @@ export default function EditBackdropModal({
                 studioName={studioName}
                 groupType="couple"
                 cutoutDataUrl={cutoutUrl}
+                onCutoutUpdated={(nextUrl) => setCutoutUrl(nextUrl)}
                 selectedPresetId={selectedPresetId}
                 customBackdrops={customBackdrops}
                 selectedCustomId={selectedCustomId}

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Upload, ArrowRight, RotateCcw, Layers, X } from 'lucide-react';
+import { Check, Upload, ArrowRight, RotateCcw, Layers, X, Eraser, Undo2 } from 'lucide-react';
 import {
   BACKDROP_CATEGORIES,
   READY_BACKDROPS,
@@ -54,6 +54,7 @@ export default function KioskBackdropStep({
   studioName,
   groupType,
   cutoutDataUrl,
+  onCutoutUpdated,
   selectedPresetId,
   customBackdrops,
   selectedCustomId,
@@ -70,7 +71,157 @@ export default function KioskBackdropStep({
   const [uploadingBg, setUploadingBg] = useState(false);
   const [uploadError, setUploadError] = useState('');
   const [livePreviewUrl, setLivePreviewUrl] = useState('');
+  const [eraseMode, setEraseMode] = useState(false);
+  const [brushSize, setBrushSize] = useState(44);
+  const [canUndoErase, setCanUndoErase] = useState(false);
+  const [cursorPos, setCursorPos] = useState(null);
   const fileInputRef = useRef(null);
+  const eraseCanvasRef = useRef(null);
+  const eraseHistoryRef = useRef([]);
+  const isDrawingRef = useRef(false);
+  const lastPointRef = useRef(null);
+  const initialCutoutRef = useRef(cutoutDataUrl);
+
+  useEffect(() => {
+    if (!initialCutoutRef.current && cutoutDataUrl) {
+      initialCutoutRef.current = cutoutDataUrl;
+    }
+  }, [cutoutDataUrl]);
+
+  // Load current cutout onto the interactive eraser canvas whenever Erase Mode is turned on
+  useEffect(() => {
+    if (!eraseMode || !cutoutDataUrl) return undefined;
+    let active = true;
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      if (!active || !eraseCanvasRef.current) return;
+      const canvas = eraseCanvasRef.current;
+      canvas.width = img.naturalWidth || img.width;
+      canvas.height = img.naturalHeight || img.height;
+      const ctx = canvas.getContext('2d');
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      eraseHistoryRef.current = [];
+      setCanUndoErase(false);
+    };
+    img.src = cutoutDataUrl;
+    return () => {
+      active = false;
+    };
+  }, [eraseMode, cutoutDataUrl]);
+
+  const getCanvasPoint = (e) => {
+    const canvas = eraseCanvasRef.current;
+    if (!canvas) return null;
+    const rect = canvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return null;
+    return {
+      x: ((e.clientX - rect.left) / rect.width) * canvas.width,
+      y: ((e.clientY - rect.top) / rect.height) * canvas.height,
+      displayX: e.clientX - rect.left,
+      displayY: e.clientY - rect.top,
+      scale: canvas.width / rect.width,
+    };
+  };
+
+  const eraseDabAt = (ctx, x, y, radiusPx) => {
+    ctx.save();
+    ctx.globalCompositeOperation = 'destination-out';
+    const grad = ctx.createRadialGradient(x, y, radiusPx * 0.45, x, y, radiusPx);
+    grad.addColorStop(0, 'rgba(0,0,0,1)');
+    grad.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(x, y, radiusPx, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  };
+
+  const handleErasePointerDown = (e) => {
+    const canvas = eraseCanvasRef.current;
+    if (!canvas) return;
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    const pt = getCanvasPoint(e);
+    if (!pt) return;
+
+    const ctx = canvas.getContext('2d');
+    // Save snapshot for Undo (keep up to 10 steps)
+    try {
+      const snap = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      eraseHistoryRef.current.push(snap);
+      if (eraseHistoryRef.current.length > 10) {
+        eraseHistoryRef.current.shift();
+      }
+      setCanUndoErase(true);
+    } catch {
+      // Ignore memory errors on very huge canvases
+    }
+
+    isDrawingRef.current = true;
+    lastPointRef.current = pt;
+    eraseDabAt(ctx, pt.x, pt.y, (brushSize / 2) * pt.scale);
+  };
+
+  const handleErasePointerMove = (e) => {
+    const pt = getCanvasPoint(e);
+    if (!pt) return;
+    setCursorPos({ x: pt.displayX, y: pt.displayY });
+    if (!isDrawingRef.current || !eraseCanvasRef.current) return;
+
+    const ctx = eraseCanvasRef.current.getContext('2d');
+    const prev = lastPointRef.current || pt;
+    const dx = pt.x - prev.x;
+    const dy = pt.y - prev.y;
+    const dist = Math.hypot(dx, dy);
+    const radiusPx = (brushSize / 2) * pt.scale;
+    const step = Math.max(2, radiusPx * 0.25);
+    const steps = Math.max(1, Math.ceil(dist / step));
+
+    for (let i = 1; i <= steps; i += 1) {
+      const t = i / steps;
+      eraseDabAt(ctx, prev.x + dx * t, prev.y + dy * t, radiusPx);
+    }
+    lastPointRef.current = pt;
+  };
+
+  const handleErasePointerUp = () => {
+    isDrawingRef.current = false;
+    lastPointRef.current = null;
+  };
+
+  const handleUndoErase = () => {
+    const canvas = eraseCanvasRef.current;
+    const snap = eraseHistoryRef.current.pop();
+    if (!canvas || !snap) return;
+    canvas.getContext('2d').putImageData(snap, 0, 0);
+    setCanUndoErase(eraseHistoryRef.current.length > 0);
+  };
+
+  const handleApplyErasedCutout = () => {
+    const canvas = eraseCanvasRef.current;
+    if (!canvas || !onCutoutUpdated) {
+      setEraseMode(false);
+      return;
+    }
+    canvas.toBlob((blob) => {
+      if (blob) {
+        onCutoutUpdated(URL.createObjectURL(blob));
+      } else {
+        onCutoutUpdated(canvas.toDataURL('image/png'));
+      }
+      setEraseMode(false);
+      setCursorPos(null);
+    }, 'image/png');
+  };
+
+  const handleResetCutout = () => {
+    if (initialCutoutRef.current && onCutoutUpdated) {
+      onCutoutUpdated(initialCutoutRef.current);
+    }
+    setEraseMode(false);
+    setCursorPos(null);
+  };
 
   const isViewingCutoutOnly = !selectedPresetId && !selectedCustomId;
   const hasChosenBackdrop = Boolean(selectedPresetId || selectedCustomId);
@@ -208,24 +359,86 @@ export default function KioskBackdropStep({
         <div className="lg:col-span-5 rounded-2xl bg-[#111113] border border-zinc-800 p-3.5 sm:p-4 flex flex-col items-center gap-3 shadow-2xl">
           <div className="w-full flex items-center justify-between gap-2 px-1">
             <span className="text-xs font-semibold text-zinc-200 truncate">
-              {activeStageLabel}
+              {eraseMode ? 'Swipe over objects to erase' : activeStageLabel}
             </span>
-            <button
-              type="button"
-              onClick={onSelectCutoutOnly}
-              className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border inline-flex items-center gap-1.5 shrink-0 transition ${
-                isViewingCutoutOnly
-                  ? 'bg-amber-500/20 border-amber-400 text-amber-300'
-                  : 'bg-[#18181B] border-zinc-800 text-zinc-300 hover:border-zinc-700'
-              }`}
-            >
-              <Layers className="w-3 h-3" />
-              {t.viewCutoutBtn}
-            </button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {onCutoutUpdated && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (eraseMode) {
+                      handleApplyErasedCutout();
+                    } else {
+                      setEraseMode(true);
+                    }
+                  }}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border inline-flex items-center gap-1.5 transition ${
+                    eraseMode
+                      ? 'bg-amber-500 text-zinc-950 border-amber-400'
+                      : 'bg-[#18181B] border-zinc-800 text-zinc-300 hover:border-amber-500/60 hover:text-amber-300'
+                  }`}
+                >
+                  <Eraser className="w-3 h-3" />
+                  {eraseMode ? 'Done' : 'Erase'}
+                </button>
+              )}
+              {!eraseMode && (
+                <button
+                  type="button"
+                  onClick={onSelectCutoutOnly}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border inline-flex items-center gap-1.5 transition ${
+                    isViewingCutoutOnly
+                      ? 'bg-amber-500/20 border-amber-400 text-amber-300'
+                      : 'bg-[#18181B] border-zinc-800 text-zinc-300 hover:border-zinc-700'
+                  }`}
+                >
+                  <Layers className="w-3 h-3" />
+                  {t.viewCutoutBtn}
+                </button>
+              )}
+            </div>
           </div>
 
-          <div className="relative w-full rounded-xl overflow-hidden bg-[#09090B] border border-zinc-800 flex items-center justify-center min-h-[260px] max-h-[48vh]">
-            {livePreviewUrl ? (
+          <div
+            className="relative w-full rounded-xl overflow-hidden bg-[#09090B] border border-zinc-800 flex items-center justify-center min-h-[260px] max-h-[48vh]"
+            style={
+              eraseMode
+                ? {
+                    backgroundImage:
+                      'linear-gradient(45deg, #18181b 25%, transparent 25%), linear-gradient(-45deg, #18181b 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #18181b 75%), linear-gradient(-45deg, transparent 75%, #18181b 75%)',
+                    backgroundSize: '20px 20px',
+                    backgroundPosition: '0 0, 0 10px, 10px -10px, -10px 0',
+                  }
+                : undefined
+            }
+          >
+            {eraseMode ? (
+              <div className="relative flex items-center justify-center max-h-[48vh] overflow-hidden">
+                <canvas
+                  ref={eraseCanvasRef}
+                  onPointerDown={handleErasePointerDown}
+                  onPointerMove={handleErasePointerMove}
+                  onPointerUp={handleErasePointerUp}
+                  onPointerCancel={handleErasePointerUp}
+                  onPointerLeave={() => {
+                    handleErasePointerUp();
+                    setCursorPos(null);
+                  }}
+                  className="max-h-[48vh] max-w-full w-auto h-auto touch-none cursor-none select-none block"
+                />
+                {cursorPos && (
+                  <div
+                    className="pointer-events-none absolute rounded-full border-2 border-amber-400 bg-amber-400/20 shadow-[0_0_8px_rgba(251,191,36,0.5)]"
+                    style={{
+                      width: `${brushSize}px`,
+                      height: `${brushSize}px`,
+                      left: `${cursorPos.x - brushSize / 2}px`,
+                      top: `${cursorPos.y - brushSize / 2}px`,
+                    }}
+                  />
+                )}
+              </div>
+            ) : livePreviewUrl ? (
               <img
                 src={livePreviewUrl}
                 alt="Live Backdrop Try-On"
@@ -237,6 +450,40 @@ export default function KioskBackdropStep({
               </div>
             )}
           </div>
+
+          {eraseMode && (
+            <div className="w-full flex items-center justify-between gap-2 px-1 py-1 rounded-xl bg-[#18181B] border border-zinc-800">
+              <div className="flex items-center gap-2 pl-2 flex-1 min-w-0">
+                <span className="text-[11px] font-medium text-zinc-400 shrink-0">Brush</span>
+                <input
+                  type="range"
+                  min={16}
+                  max={120}
+                  value={brushSize}
+                  onChange={(e) => setBrushSize(Number(e.target.value))}
+                  className="w-full accent-amber-500 h-1.5"
+                />
+              </div>
+              <div className="flex items-center gap-1 pr-1 shrink-0">
+                <button
+                  type="button"
+                  disabled={!canUndoErase}
+                  onClick={handleUndoErase}
+                  className="h-7 px-2 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-[11px] font-semibold text-zinc-200 inline-flex items-center gap-1 disabled:opacity-40"
+                >
+                  <Undo2 className="w-3 h-3" />
+                  Undo
+                </button>
+                <button
+                  type="button"
+                  onClick={handleResetCutout}
+                  className="h-7 px-2 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-[11px] font-semibold text-zinc-300"
+                >
+                  Reset
+                </button>
+              </div>
+            </div>
+          )}
 
           {/* Primary Actions Right Under the Live Portrait */}
           <div className="w-full flex flex-wrap items-center justify-between gap-2.5 pt-1">
