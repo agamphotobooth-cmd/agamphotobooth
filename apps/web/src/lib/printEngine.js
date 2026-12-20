@@ -128,7 +128,7 @@ export function resolvePrintSizeMm(event = {}) {
 export function printBoothPhoto({ imageSrc, event = {}, copies = 1, fitMode = 'cover' }) {
   return new Promise((resolve) => {
     const { preset, widthMm, heightMm } = resolvePrintSizeMm(event);
-    const safeCopies = Math.min(10, Math.max(1, Number(copies) || 1));
+    const safeCopies = Math.min(999, Math.max(1, Math.floor(Number(copies) || 1)));
     const safeFit = fitMode === 'contain' ? 'contain' : 'cover';
 
     const existing = document.getElementById('agam-kiosk-print-frame');

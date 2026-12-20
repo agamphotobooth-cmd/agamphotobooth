@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Printer, X, QrCode, Plus, Trash2 } from 'lucide-react';
+import { Printer, X, Plus, Trash2 } from 'lucide-react';
 import {
   PRINT_PRESET_OPTIONS,
   printBoothPhoto,
@@ -372,27 +372,56 @@ export default function PrintPhotoModal({
 
             {/* Copies */}
             <div className="space-y-1.5">
-              <label className="text-xs font-medium text-zinc-300">Copies</label>
+              <label htmlFor="print-copies-input" className="text-xs font-medium text-zinc-300">
+                Copies
+              </label>
               <div className="flex items-center gap-2">
-                {[1, 2, 3, 4, 5].map((num) => (
-                  <button
-                    key={num}
-                    type="button"
-                    onClick={() => setCopies(num)}
-                    className={`h-9 flex-1 rounded-lg border text-xs font-bold transition ${
-                      copies === num
-                        ? 'bg-amber-500 text-zinc-950 border-amber-400'
-                        : 'bg-[#18181B] text-zinc-200 border-zinc-800 hover:border-zinc-700'
-                    }`}
-                  >
-                    {num}
-                  </button>
-                ))}
+                <button
+                  type="button"
+                  onClick={() => setCopies((prev) => Math.max(1, (Number(prev) || 1) - 1))}
+                  className="h-10 w-10 shrink-0 rounded-lg bg-[#18181B] hover:bg-zinc-800 border border-zinc-800 hover:border-zinc-700 text-zinc-100 text-lg font-semibold flex items-center justify-center transition"
+                  aria-label="Decrease copies"
+                >
+                  −
+                </button>
+                <input
+                  id="print-copies-input"
+                  type="number"
+                  min={1}
+                  max={999}
+                  step={1}
+                  inputMode="numeric"
+                  value={copies}
+                  onChange={(e) => {
+                    const raw = e.target.value;
+                    if (raw === '') {
+                      setCopies('');
+                      return;
+                    }
+                    const parsed = parseInt(raw, 10);
+                    if (Number.isFinite(parsed)) {
+                      setCopies(Math.min(999, Math.max(1, parsed)));
+                    }
+                  }}
+                  onBlur={() => {
+                    const parsed = parseInt(copies, 10);
+                    setCopies(Number.isFinite(parsed) ? Math.min(999, Math.max(1, parsed)) : 1);
+                  }}
+                  className="h-10 flex-1 min-w-0 rounded-lg bg-[#18181B] border border-zinc-800 focus:border-amber-500 focus:outline-none text-center text-sm font-bold text-zinc-100 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => setCopies((prev) => Math.min(999, (Number(prev) || 0) + 1))}
+                  className="h-10 w-10 shrink-0 rounded-lg bg-[#18181B] hover:bg-zinc-800 border border-zinc-800 hover:border-zinc-700 text-zinc-100 text-lg font-semibold flex items-center justify-center transition"
+                  aria-label="Increase copies"
+                >
+                  +
+                </button>
               </div>
             </div>
 
             {/* Actions */}
-            <div className="pt-1 space-y-2">
+            <div className="pt-1">
               <button
                 type="button"
                 disabled={printing}
@@ -400,18 +429,12 @@ export default function PrintPhotoModal({
                 className="w-full h-11 rounded-xl studio-primary-btn text-sm font-extrabold inline-flex items-center justify-center gap-2 shadow-[0_0_20px_rgba(245,158,11,0.25)] transition disabled:opacity-50"
               >
                 <Printer className="w-4 h-4" />
-                {printing ? 'Sending to Printer...' : `Print ${copies} ${copies > 1 ? 'Copies' : 'Copy'}`}
+                {printing
+                  ? 'Sending to Printer...'
+                  : `Print ${Math.max(1, Number(copies) || 1)} ${
+                      Math.max(1, Number(copies) || 1) > 1 ? 'Copies' : 'Copy'
+                    }`}
               </button>
-
-              <a
-                href={`/p/${photo.id}`}
-                target="_blank"
-                rel="noreferrer"
-                className="w-full h-9 rounded-lg bg-[#18181B] hover:bg-zinc-800 border border-zinc-800 text-xs font-medium text-zinc-300 inline-flex items-center justify-center gap-1.5 transition"
-              >
-                <QrCode className="w-3.5 h-3.5 text-amber-400" />
-                Open Guest Single-Photo Download Page
-              </a>
             </div>
           </div>
         </div>
