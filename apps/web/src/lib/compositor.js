@@ -224,8 +224,18 @@ export async function compositeStudioPortrait({
     const bgImg = await loadImage(customBackdropDataUrl);
     drawCover(ctx, bgImg, width, height);
   } else if (backdropPreset) {
-    const presetCanvas = renderPresetBackdropToCanvas(backdropPreset, width, height);
-    ctx.drawImage(presetCanvas, 0, 0, width, height);
+    if (backdropPreset.imageUrl) {
+      try {
+        const bgImg = await loadImage(backdropPreset.imageUrl);
+        drawCover(ctx, bgImg, width, height);
+      } catch {
+        const presetCanvas = renderPresetBackdropToCanvas(backdropPreset, width, height);
+        ctx.drawImage(presetCanvas, 0, 0, width, height);
+      }
+    } else {
+      const presetCanvas = renderPresetBackdropToCanvas(backdropPreset, width, height);
+      ctx.drawImage(presetCanvas, 0, 0, width, height);
+    }
   } else {
     drawCutoutSpotlightStage(ctx, width, height);
   }

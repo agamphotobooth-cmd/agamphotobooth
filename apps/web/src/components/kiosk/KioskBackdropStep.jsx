@@ -347,7 +347,6 @@ export default function KioskBackdropStep({
           <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-2.5 max-h-[48vh] overflow-y-auto pr-1">
             {filteredPresets.map((preset) => {
               const active = !selectedCustomId && selectedPresetId === preset.id;
-              const thumb = getPresetThumbnailDataUrl(preset);
               return (
                 <button
                   key={preset.id}
@@ -360,8 +359,15 @@ export default function KioskBackdropStep({
                   }`}
                 >
                   <img
-                    src={thumb}
+                    src={preset.imageUrl || getPresetThumbnailDataUrl(preset)}
+                    onError={(e) => {
+                      const fallback = getPresetThumbnailDataUrl(preset);
+                      if (e.currentTarget.src !== fallback) {
+                        e.currentTarget.src = fallback;
+                      }
+                    }}
                     alt={preset.name[lang] || preset.name.en}
+                    loading="lazy"
                     className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
                   />
                   <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/45 to-transparent p-2">

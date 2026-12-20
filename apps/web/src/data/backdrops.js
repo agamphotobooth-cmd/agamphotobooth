@@ -1,253 +1,245 @@
-// 20 Ready-Made AI Wedding & Event Studio Backdrops
+// 20 Trending 2026 Wedding & Portrait Studio Backdrops
 // Zero-cost, offline-resilient, 300-DPI print-ready presets with ambient color-harmony metadata.
 
 export const BACKDROP_CATEGORIES = [
   { id: 'all', label: { en: 'All (20)', ta: 'அனைத்தும் (20)', hi: 'सभी (20)' } },
-  { id: 'royal', label: { en: 'Royal & Heritage', ta: 'அரண்மனை', hi: 'शाही महल' } },
-  { id: 'floral', label: { en: 'Floral & Mandap', ta: 'மலர் மண்டபம்', hi: 'फूल मंडप' } },
-  { id: 'luxury', label: { en: 'Luxury Reception', ta: 'வரவேற்பு மேடை', hi: 'लक्ज़री स्टेज' } },
-  { id: 'outdoor', label: { en: 'Destination', ta: 'இயற்கை வெளி', hi: 'डेस्टिनेशन' } },
-  { id: 'party', label: { en: 'Sangeet & Studio', ta: 'சங்கீத் & ஸ்டுடியோ', hi: 'संगीत & स्टूडियो' } },
+  { id: 'editorial', label: { en: 'Editorial & Villa', ta: 'எடிட்டோரியல் & வில்லா', hi: 'एडिटोरियल & विला' } },
+  { id: 'studio', label: { en: 'Fashion Studio', ta: 'ஃபேஷன் ஸ்டுடியோ', hi: 'फ़ैशन स्टूडियो' } },
+  { id: 'floral', label: { en: 'Floral & Botanical', ta: 'மலர் & தாவரவியல்', hi: 'फ़्लोरल & बॉटैनिकल' } },
+  { id: 'destination', label: { en: 'Destination', ta: 'டெஸ்டினேஷன்', hi: 'डेस्टिनेशन' } },
+  { id: 'night', label: { en: 'Sangeet & Night', ta: 'சங்கீத் & இரவு', hi: 'संगीत & नाइट' } },
 ];
 
 export const READY_BACKDROPS = [
-  // 1-4: Royal & Heritage
+  // 1-4: Editorial & Quiet Luxury
   {
-    id: 'royal-tanjore-palace',
-    category: 'royal',
-    name: { en: 'Tanjore Golden Palace', ta: 'தஞ்சை தங்க அரண்மனை', hi: 'तंजावुर स्वर्ण महल' },
-    palette: ['#1a0b05', '#5c2808', '#d97706', '#fde047'],
-    floorColor: '#241107',
-    ambientTint: 'rgba(245, 158, 11, 0.08)',
+    id: 'sunlit-limestone-villa',
+    category: 'editorial',
+    name: { en: 'Sunlit Limestone Villa', ta: 'சூரிய ஒளி சுண்ணாம்பு வில்லா', hi: 'सनलिट लाइमस्टोन विला' },
+    palette: ['#8b7a66', '#c7b8a1', '#e8dfd1', '#f7f1e6'],
+    floorColor: '#b9aa94',
+    ambientTint: 'rgba(245, 232, 210, 0.08)',
     motif: 'arches',
-    bokehColor: '#fcd34d',
-    imageUrl: '/backdrops/royal-tanjore-palace.jpg',
+    bokehColor: '#fef3c7',
+    imageUrl: '/backdrops/sunlit-limestone-villa.jpg',
   },
   {
-    id: 'royal-mysore-darbar',
-    category: 'royal',
-    name: { en: 'Mysore Royal Darbar', ta: 'மைசூர் தர்பார் மண்டபம்', hi: 'मैसूर शाही दरबार' },
-    palette: ['#1f0712', '#6b1229', '#c2410c', '#fbbf24'],
-    floorColor: '#270a15',
-    ambientTint: 'rgba(251, 146, 60, 0.08)',
+    id: 'parisian-haussmann-arch',
+    category: 'editorial',
+    name: { en: 'Parisian Haussmann Arch', ta: 'பாரிசியன் வளைவு சுவர்', hi: 'पेरिसियन हॉसमैन आर्च' },
+    palette: ['#9a9186', '#cfc7bc', '#ece6dd', '#fbf9f5'],
+    floorColor: '#bfb5a8',
+    ambientTint: 'rgba(255, 248, 235, 0.06)',
     motif: 'arches',
-    bokehColor: '#fde68a',
-    imageUrl: '/backdrops/royal-mysore-darbar.jpg',
-  },
-  {
-    id: 'royal-temple-sunrise',
-    category: 'royal',
-    name: { en: 'Temple Gopuram Sunrise', ta: 'கோவில் கோபுர உதயம்', hi: 'मंदिर गोपुरम सूर्योदय' },
-    palette: ['#1e1026', '#7c2d12', '#ea580c', '#fef08a'],
-    floorColor: '#291711',
-    ambientTint: 'rgba(234, 88, 12, 0.08)',
-    motif: 'temple',
-    bokehColor: '#fed7aa',
-    imageUrl: '/backdrops/royal-temple-sunrise.jpg',
-  },
-  {
-    id: 'royal-chettinad-courtyard',
-    category: 'royal',
-    name: { en: 'Chettinad Teak Courtyard', ta: 'செட்டிநாடு அரண்மனை முற்றம்', hi: 'चेट्टीनाड हेरिटेज आंगन' },
-    palette: ['#140c08', '#451a03', '#b45309', '#fcd34d'],
-    floorColor: '#1f120b',
-    ambientTint: 'rgba(217, 119, 6, 0.07)',
-    motif: 'pillars',
-    bokehColor: '#fbbf24',
-    imageUrl: '/backdrops/royal-chettinad-courtyard.jpg',
-  },
-
-  // 5-8: Floral & Mandap
-  {
-    id: 'floral-marigold-mandap',
-    category: 'floral',
-    name: { en: 'Marigold & Jasmine Mandap', ta: 'சாமந்தி மல்லிகை மண்டபம்', hi: 'गेंदा और चमेली मंडप' },
-    palette: ['#2b0f04', '#9a3412', '#f59e0b', '#fef9c3'],
-    floorColor: '#361507',
-    ambientTint: 'rgba(250, 204, 21, 0.08)',
-    motif: 'garlands',
-    bokehColor: '#fef08a',
-    imageUrl: '/backdrops/floral-marigold-mandap.jpg',
-  },
-  {
-    id: 'floral-pastel-rose-arch',
-    category: 'floral',
-    name: { en: 'Pastel Blush Rose Arch', ta: 'ரோஜா மலர் வளைவு', hi: 'गुलाबी गुलाब मेहराब' },
-    palette: ['#261019', '#831843', '#f472b6', '#fce7f3'],
-    floorColor: '#2d1520',
-    ambientTint: 'rgba(244, 114, 182, 0.07)',
-    motif: 'floralArch',
-    bokehColor: '#fbcfe8',
-    imageUrl: '/backdrops/floral-pastel-rose-arch.jpg',
-  },
-  {
-    id: 'floral-red-lotus-stage',
-    category: 'floral',
-    name: { en: 'Crimson Lotus Wedding Stage', ta: 'செந்தாமரை திருமண மேடை', hi: 'कमल विवाह मंच' },
-    palette: ['#22060b', '#881337', '#e11d48', '#fde047'],
-    floorColor: '#290910',
-    ambientTint: 'rgba(225, 29, 72, 0.07)',
-    motif: 'floralArch',
-    bokehColor: '#fda4af',
-    imageUrl: '/backdrops/floral-red-lotus-stage.jpg',
-  },
-  {
-    id: 'floral-ivory-orchid-canopy',
-    category: 'floral',
-    name: { en: 'Ivory Orchid & Crystal Canopy', ta: 'வெண்மலர் பந்தல்', hi: 'आइवरी ऑर्किड मंडप' },
-    palette: ['#171a1c', '#334155', '#cbd5e1', '#fef3c7'],
-    floorColor: '#1e2226',
-    ambientTint: 'rgba(254, 243, 199, 0.06)',
-    motif: 'garlands',
     bokehColor: '#fef9c3',
-    imageUrl: '/backdrops/floral-ivory-orchid-canopy.jpg',
-  },
-
-  // 9-12: Luxury Reception
-  {
-    id: 'luxury-chandelier-ballroom',
-    category: 'luxury',
-    name: { en: 'Crystal Chandelier Ballroom', ta: 'கிரிஸ்டல் வரவேற்பு அரங்கம்', hi: 'क्रिस्टल झूमर बॉलरूम' },
-    palette: ['#090b10', '#1e293b', '#b45309', '#fef08a'],
-    floorColor: '#11151f',
-    ambientTint: 'rgba(253, 224, 71, 0.07)',
-    motif: 'chandelier',
-    bokehColor: '#fef08a',
-    imageUrl: '/backdrops/luxury-chandelier-ballroom.jpg',
   },
   {
-    id: 'luxury-black-gold-deco',
-    category: 'luxury',
-    name: { en: 'Obsidian & Gold Art Deco', ta: 'கருப்பு தங்க வரவேற்பு மேடை', hi: 'ब्लैक एंड गोल्ड स्टेज' },
-    palette: ['#060608', '#18181b', '#d97706', '#fde047'],
-    floorColor: '#0e0e12',
-    ambientTint: 'rgba(245, 158, 11, 0.07)',
+    id: 'minimalist-sculpted-plaster',
+    category: 'editorial',
+    name: { en: 'Minimalist Sculpted Plaster', ta: 'மினிமலிஸ்ட் பிளாஸ்டர் சுவர்', hi: 'मिनिमलिस्ट स्कल्प्टेड प्लास्टर' },
+    palette: ['#7e6b5a', '#b6a390', '#dccfc0', '#f2e8dc'],
+    floorColor: '#a89684',
+    ambientTint: 'rgba(235, 215, 190, 0.07)',
     motif: 'artDeco',
-    bokehColor: '#fbbf24',
-    imageUrl: '/backdrops/luxury-black-gold-deco.jpg',
-  },
-  {
-    id: 'luxury-emerald-velvet',
-    category: 'luxury',
-    name: { en: 'Emerald Velvet Royal Stage', ta: 'மரகத வெல்வெட் மேடை', hi: 'एमराल्ड वेलवेट रॉयल स्टेज' },
-    palette: ['#031510', '#064e3b', '#059669', '#fcd34d'],
-    floorColor: '#051d16',
-    ambientTint: 'rgba(16, 185, 129, 0.06)',
-    motif: 'pillars',
     bokehColor: '#fde68a',
-    imageUrl: '/backdrops/luxury-emerald-velvet.jpg',
+    imageUrl: '/backdrops/minimalist-sculpted-plaster.jpg',
   },
   {
-    id: 'luxury-candlelight-aisle',
-    category: 'luxury',
-    name: { en: 'Golden Candlelight Aisle', ta: 'தங்க மெழுகுவர்த்தி அரங்கம்', hi: 'स्वर्ण कैंडललाइट स्टेज' },
-    palette: ['#120a04', '#3b1d06', '#d97706', '#fef9c3'],
-    floorColor: '#1a0f06',
-    ambientTint: 'rgba(251, 191, 36, 0.08)',
-    motif: 'chandelier',
-    bokehColor: '#fde047',
-    imageUrl: '/backdrops/luxury-candlelight-aisle.jpg',
+    id: 'champagne-silk-drape',
+    category: 'editorial',
+    name: { en: 'Champagne Silk Drape', ta: 'ஷாம்பெயின் பட்டு திரை', hi: 'शैम्पेन सिल्क ड्रेप' },
+    palette: ['#6e5c4a', '#b09a7e', '#dfd0b8', '#f9f1e2'],
+    floorColor: '#9c866c',
+    ambientTint: 'rgba(250, 230, 195, 0.08)',
+    motif: 'pillars',
+    bokehColor: '#fef3c7',
+    imageUrl: '/backdrops/champagne-silk-drape.jpg',
   },
 
-  // 13-16: Destination & Outdoor
+  // 5-8: High-Fashion Studio
   {
-    id: 'outdoor-golden-beach-sunset',
-    category: 'outdoor',
-    name: { en: 'Golden Hour Beach Mandap', ta: 'கடற்கரை மாலை சூரிய அஸ்தமனம்', hi: 'गोल्डन बीच सनसेट' },
-    palette: ['#17152b', '#9a3412', '#f97316', '#fde047'],
-    floorColor: '#3b281c',
-    ambientTint: 'rgba(249, 115, 22, 0.08)',
-    motif: 'horizon',
+    id: 'velvet-mocha-cyclorama',
+    category: 'studio',
+    name: { en: 'Velvet Mocha Cyclorama', ta: 'வெல்வெட் மோகா ஸ்டுடியோ', hi: 'वेलवेट मोका साइक्लोरामा' },
+    palette: ['#1e1410', '#402c22', '#6b4d3e', '#a9856f'],
+    floorColor: '#2d1e17',
+    ambientTint: 'rgba(180, 130, 95, 0.08)',
+    motif: 'artDeco',
+    bokehColor: '#d6b89c',
+    imageUrl: '/backdrops/velvet-mocha-cyclorama.jpg',
+  },
+  {
+    id: 'warm-sand-textured-canvas',
+    category: 'studio',
+    name: { en: 'Warm Sand Textured Canvas', ta: 'வார்ம் சாண்ட் கேன்வாஸ்', hi: 'वार्म सैंड टेक्सचर्ड कैनवस' },
+    palette: ['#5d5044', '#8f7e6d', '#bfa995', '#e3d5c6'],
+    floorColor: '#7c6b5b',
+    ambientTint: 'rgba(214, 192, 168, 0.07)',
+    motif: 'artDeco',
+    bokehColor: '#f5e6d3',
+  },
+  {
+    id: 'classic-bw-glamour',
+    category: 'studio',
+    name: { en: 'Classic Black & White Glamour', ta: 'கிளாசிக் பிளாக் & ஒயிட்', hi: 'क्लासिक ब्लैक एंड व्हाइट ग्लैमर' },
+    palette: ['#111113', '#2d2d30', '#636369', '#d4d4d8'],
+    floorColor: '#1f1f23',
+    ambientTint: 'rgba(255, 255, 255, 0.04)',
+    motif: 'artDeco',
+    bokehColor: '#f4f4f5',
+  },
+  {
+    id: 'soft-pearl-grey-studio',
+    category: 'studio',
+    name: { en: 'Soft Pearl Grey Studio', ta: 'முத்து சாம்பல் ஸ்டுடியோ', hi: 'सॉफ्ट पर्ल ग्रे स्टूडियो' },
+    palette: ['#71717a', '#a1a1aa', '#d4d4d8', '#f4f4f5'],
+    floorColor: '#a1a1aa',
+    ambientTint: 'rgba(244, 244, 245, 0.05)',
+    motif: 'artDeco',
+    bokehColor: '#ffffff',
+  },
+
+  // 9-12: Modern Floral & Botanical
+  {
+    id: 'white-babys-breath-cloud',
+    category: 'floral',
+    name: { en: "White Baby's Breath Cloud", ta: 'வெண்மலர் மேக வளைவு', hi: 'व्हाइट बेबीज़ ब्रेथ क्लाउड' },
+    palette: ['#9e958a', '#d6cfc4', '#f2ede6', '#fffdf8'],
+    floorColor: '#cfc7bc',
+    ambientTint: 'rgba(255, 248, 225, 0.07)',
+    motif: 'floralArch',
+    bokehColor: '#fef9c3',
+    imageUrl: '/backdrops/white-babys-breath-cloud.jpg',
+  },
+  {
+    id: 'wisteria-tunnel-dream',
+    category: 'floral',
+    name: { en: 'Wisteria Tunnel Dream', ta: 'விஸ்டீரியா மலர் சுரங்கம்', hi: 'विस्टेरिया टनल ड्रीम' },
+    palette: ['#3d314a', '#7c6596', '#cbb6df', '#f6f0fa'],
+    floorColor: '#5c4b6e',
+    ambientTint: 'rgba(216, 180, 254, 0.07)',
+    motif: 'floralArch',
+    bokehColor: '#f3e8ff',
+    imageUrl: '/backdrops/wisteria-tunnel-dream.jpg',
+  },
+  {
+    id: 'terracotta-pampas-boho',
+    category: 'floral',
+    name: { en: 'Terracotta & Pampas Boho', ta: 'டெரகோட்டா & பாம்பாஸ் போஹோ', hi: 'टेराकोटा और पाम्पास बोहो' },
+    palette: ['#6d3d2e', '#a9674e', '#d6a584', '#f5e2cf'],
+    floorColor: '#8d533f',
+    ambientTint: 'rgba(234, 150, 105, 0.08)',
+    motif: 'floralArch',
     bokehColor: '#fed7aa',
-    imageUrl: '/backdrops/outdoor-golden-beach-sunset.jpg',
+    imageUrl: '/backdrops/terracotta-pampas-boho.jpg',
   },
   {
-    id: 'outdoor-udaipur-lake-palace',
-    category: 'outdoor',
-    name: { en: 'Udaipur Lake Palace Twilight', ta: 'உதய்பூர் ஏரி அரண்மனை', hi: 'उदयपुर लेक पैलेस' },
-    palette: ['#0c192c', '#1e3a8a', '#d97706', '#fde68a'],
-    floorColor: '#101e33',
-    ambientTint: 'rgba(59, 130, 246, 0.06)',
+    id: 'lush-conservatory-glasshouse',
+    category: 'floral',
+    name: { en: 'Lush Conservatory Glasshouse', ta: 'பசுமை கண்ணாடி தோட்டம்', hi: 'लश कंजर्वेटरी ग्लासहाउस' },
+    palette: ['#1e3524', '#3f6a45', '#95b990', '#ecf5ea'],
+    floorColor: '#2d4d34',
+    ambientTint: 'rgba(187, 247, 208, 0.06)',
     motif: 'arches',
-    bokehColor: '#fde047',
-    imageUrl: '/backdrops/outdoor-udaipur-lake-palace.jpg',
+    bokehColor: '#fef9c3',
+  },
+
+  // 13-16: Destination & Golden Hour
+  {
+    id: 'amalfi-coastal-terrace',
+    category: 'destination',
+    name: { en: 'Amalfi Coastal Terrace', ta: 'அமல்பி கடற்கரை மாடம்', hi: 'अमाल्फी कोस्टल टेरेस' },
+    palette: ['#2e5f80', '#6da1c2', '#e4d5be', '#fff4da'],
+    floorColor: '#b9aa94',
+    ambientTint: 'rgba(253, 230, 138, 0.07)',
+    motif: 'arches',
+    bokehColor: '#fef3c7',
+    imageUrl: '/backdrops/amalfi-coastal-terrace.jpg',
   },
   {
-    id: 'outdoor-misty-hill-garden',
-    category: 'outdoor',
-    name: { en: 'Misty Ooty Rose Garden', ta: 'ஊட்டி பனிமலை பூந்தோட்டம்', hi: 'मिस्टी हिल गार्डन' },
-    palette: ['#0a1f1c', '#115e59', '#5eead4', '#fef9c3'],
-    floorColor: '#0e2923',
-    ambientTint: 'rgba(45, 212, 191, 0.05)',
-    motif: 'horizon',
-    bokehColor: '#ccfbf1',
-    imageUrl: '/backdrops/outdoor-misty-hill-garden.jpg',
+    id: 'jaipur-pink-sandstone',
+    category: 'destination',
+    name: { en: 'Jaipur Pink Sandstone', ta: 'ஜெய்ப்பூர் இளஞ்சிவப்பு அரண்மனை', hi: 'जयपुर पिंक सैंडस्टोन' },
+    palette: ['#6e3535', '#b56e65', '#e4b3a8', '#f9ebe6'],
+    floorColor: '#9c5851',
+    ambientTint: 'rgba(244, 180, 168, 0.07)',
+    motif: 'arches',
+    bokehColor: '#fde68a',
+    imageUrl: '/backdrops/jaipur-pink-sandstone.jpg',
   },
   {
-    id: 'outdoor-starry-fairy-woods',
-    category: 'outdoor',
-    name: { en: 'Starry Fairy-Light Garden', ta: 'நட்சத்திர மின்விளக்கு தோட்டம்', hi: 'स्टारी फेयरी-लाइट गार्डन' },
-    palette: ['#050814', '#1e1b4b', '#6366f1', '#fef08a'],
-    floorColor: '#0a0f1d',
-    ambientTint: 'rgba(129, 140, 248, 0.06)',
+    id: 'misty-pine-forest-meadow',
+    category: 'destination',
+    name: { en: 'Misty Pine Forest Meadow', ta: 'பனி மூடிய பைன் காடு', hi: 'मिस्टी पाइन फॉरेस्ट मीडो' },
+    palette: ['#1d2e26', '#3d5746', '#7b997c', '#e6edd8'],
+    floorColor: '#2d4436',
+    ambientTint: 'rgba(254, 240, 138, 0.07)',
+    motif: 'garlands',
+    bokehColor: '#fef08a',
+  },
+  {
+    id: 'rooftop-skyline-twilight',
+    category: 'destination',
+    name: { en: 'Rooftop Skyline Twilight', ta: 'ரூஃப்டாப் நகர அந்தி ஒளி', hi: 'रूफटॉप स्काइलाइन ट्विलाइट' },
+    palette: ['#0f172a', '#243b55', '#85583f', '#f5c77e'],
+    floorColor: '#1e293b',
+    ambientTint: 'rgba(245, 180, 90, 0.08)',
+    motif: 'fairyLights',
+    bokehColor: '#fde68a',
+    imageUrl: '/backdrops/rooftop-skyline-twilight.jpg',
+  },
+
+  // 17-20: Sangeet & Night Glamour
+  {
+    id: 'mirror-ball-champagne-lounge',
+    category: 'night',
+    name: { en: 'Mirror-Ball Champagne Lounge', ta: 'மிரர்-பால் ஷாம்பெயின் லவுஞ்ச்', hi: 'मिरर-बॉल शैम्पेन लाउंज' },
+    palette: ['#120d09', '#332215', '#92682f', '#f7df9c'],
+    floorColor: '#1c140e',
+    ambientTint: 'rgba(250, 204, 21, 0.08)',
+    motif: 'chandelier',
+    bokehColor: '#fde68a',
+    imageUrl: '/backdrops/mirror-ball-champagne-lounge.jpg',
+  },
+  {
+    id: 'candlelit-glass-atrium',
+    category: 'night',
+    name: { en: 'Candlelit Glass Atrium', ta: 'மெழுகுவர்த்தி கண்ணாடி அரங்கம்', hi: 'कैंडललिट ग्लास एट्रियम' },
+    palette: ['#0d0e12', '#26211c', '#9a5b1e', '#fde68a'],
+    floorColor: '#1a1510',
+    ambientTint: 'rgba(251, 191, 36, 0.09)',
     motif: 'fairyLights',
     bokehColor: '#fef08a',
-    imageUrl: '/backdrops/outdoor-starry-fairy-woods.jpg',
-  },
-
-  // 17-20: Sangeet & Modern Studio
-  {
-    id: 'party-neon-sangeet-lounge',
-    category: 'party',
-    name: { en: 'Neon Sangeet DJ Stage', ta: 'நியான் சங்கீத் மேடை', hi: 'नियॉन संगीत स्टेज' },
-    palette: ['#090418', '#4c1d95', '#ec4899', '#38bdf8'],
-    floorColor: '#120829',
-    ambientTint: 'rgba(236, 72, 153, 0.07)',
-    motif: 'neon',
-    bokehColor: '#f472b6',
-    imageUrl: '/backdrops/party-neon-sangeet-lounge.jpg',
+    imageUrl: '/backdrops/candlelit-glass-atrium.jpg',
   },
   {
-    id: 'party-agam-signature-gold',
-    category: 'party',
-    name: { en: 'AGAM Signature Gold Portrait', ta: 'அகம் பிரத்யேக தங்க ஸ்டுடியோ', hi: 'AGAM सिग्नेचर गोल्ड स्टूडियो' },
-    palette: ['#09090b', '#272015', '#b45309', '#f59e0b'],
-    floorColor: '#121110',
-    ambientTint: 'rgba(245, 158, 11, 0.06)',
-    motif: 'studio',
-    bokehColor: '#fbbf24',
-    imageUrl: '/backdrops/party-agam-signature-gold.jpg',
-  },
-  {
-    id: 'party-fireworks-terrace',
-    category: 'party',
-    name: { en: 'Celebration Fireworks Sky', ta: 'வாணவேடிக்கை கொண்டாட்டம்', hi: 'आतिशबाज़ी सेलिब्रेशन' },
-    palette: ['#040711', '#172554', '#f59e0b', '#fde047'],
-    floorColor: '#0a0f1c',
-    ambientTint: 'rgba(251, 191, 36, 0.07)',
-    motif: 'fireworks',
-    bokehColor: '#fde047',
-    imageUrl: '/backdrops/party-fireworks-terrace.jpg',
-  },
-  {
-    id: 'party-minimal-marble-luxe',
-    category: 'party',
-    name: { en: 'White & Gold Luxury Marble', ta: 'வெள்ளை தங்க மார்பிள் ஸ்டுடியோ', hi: 'व्हाइट गोल्ड मार्बल स्टूडियो' },
-    palette: ['#1e2024', '#475569', '#e2e8f0', '#f59e0b'],
-    floorColor: '#333842',
-    ambientTint: 'rgba(248, 250, 252, 0.05)',
-    motif: 'artDeco',
+    id: 'velvet-emerald-curtain',
+    category: 'night',
+    name: { en: 'Velvet Emerald Curtain', ta: 'மரகத பச்சை வெல்வெட் திரை', hi: 'वेलवेट एमराल्ड कर्टन' },
+    palette: ['#041f18', '#0c4a39', '#1e7a60', '#d4b26a'],
+    floorColor: '#072d22',
+    ambientTint: 'rgba(52, 211, 153, 0.06)',
+    motif: 'pillars',
     bokehColor: '#fde68a',
-    imageUrl: '/backdrops/party-minimal-marble-luxe.jpg',
+  },
+  {
+    id: 'starry-fairy-light-canopy',
+    category: 'night',
+    name: { en: 'Starry Fairy-Light Canopy', ta: 'நட்சத்திர ஒளி விதானம்', hi: 'स्टारी फ़ेयरी-लाइट कैनोपी' },
+    palette: ['#0a0b10', '#2b1e11', '#925d1d', '#fef08a'],
+    floorColor: '#17110a',
+    ambientTint: 'rgba(250, 204, 21, 0.09)',
+    motif: 'fairyLights',
+    bokehColor: '#fde68a',
   },
 ];
 
 export const CUSTOM_STYLE_CHIPS = [
-  { id: 'Royal Palace', label: { en: 'Royal Palace', ta: 'அரண்மனை', hi: 'शाही महल' } },
-  { id: 'Floral Mandap', label: { en: 'Floral Mandap', ta: 'மலர் மண்டபம்', hi: 'फूल मंडप' } },
-  { id: 'Luxury Reception', label: { en: 'Luxury Stage', ta: 'வரவேற்பு மேடை', hi: 'लक्ज़री स्टेज' } },
-  { id: 'Outdoor Destination', label: { en: 'Destination', ta: 'இயற்கை வெளி', hi: 'डेस्टिनेशन' } },
-  { id: 'Neon Sangeet', label: { en: 'Neon Sangeet', ta: 'நியான் சங்கீத்', hi: 'नियॉन संगीत' } },
+  { id: 'Editorial Villa', label: { en: 'Editorial Villa', ta: 'எடிட்டோரியல் வில்லா', hi: 'एडिटोरियल विला' } },
+  { id: 'Fashion Studio', label: { en: 'Fashion Studio', ta: 'ஃபேஷன் ஸ்டுடியோ', hi: 'फ़ैशन स्टूडियो' } },
+  { id: 'Modern Floral', label: { en: 'Modern Floral', ta: 'நவீன மலர்', hi: 'मॉडर्न फ़्लोरल' } },
+  { id: 'Destination', label: { en: 'Destination', ta: 'டெஸ்டினேஷன்', hi: 'डेस्टिनेशन' } },
+  { id: 'Night Glamour', label: { en: 'Night Glamour', ta: 'இரவு கிளாமர்', hi: 'नाइट ग्लैमर' } },
 ];
 
 // Deterministic PRNG so every preset renders consistent optical bokeh & decor at any DPI
@@ -267,8 +259,7 @@ function seededRandom(seedStr) {
 
 /**
  * Renders a crisp, print-grade (up to 300 DPI) studio backdrop directly onto a Canvas.
- * Used both for instant thumbnail previews and as a zero-fail high-res backdrop source
- * whenever static /backdrops/*.jpg assets are not present.
+ * Used as a zero-fail high-res backdrop fallback whenever static /backdrops/*.jpg assets are not present.
  */
 export function renderPresetBackdropToCanvas(preset, width = 1800, height = 1200) {
   const canvas = document.createElement('canvas');
@@ -278,11 +269,9 @@ export function renderPresetBackdropToCanvas(preset, width = 1800, height = 1200
   const rand = seededRandom(preset.id);
   const [c0, c1, c2, c3] = preset.palette;
   const minDim = Math.min(width, height);
-  // Focal center positioned right behind subject's head & shoulders (no harsh floor cut line!)
   const focalY = Math.round(height * 0.44);
   const stageBaseY = Math.round(height * 0.88);
 
-  // 1. Seamless continuous multi-stop photographic studio backdrop gradient (zero hard horizon line!)
   const bgGrad = ctx.createLinearGradient(0, 0, 0, height);
   bgGrad.addColorStop(0, c0);
   bgGrad.addColorStop(0.38, c1);
@@ -292,7 +281,6 @@ export function renderPresetBackdropToCanvas(preset, width = 1800, height = 1200
   ctx.fillStyle = bgGrad;
   ctx.fillRect(0, 0, width, height);
 
-  // 2. Warm/rich studio key-light halo behind subject head & torso
   const centerGlow = ctx.createRadialGradient(
     width * 0.5,
     focalY,
@@ -307,7 +295,6 @@ export function renderPresetBackdropToCanvas(preset, width = 1800, height = 1200
   ctx.fillStyle = centerGlow;
   ctx.fillRect(0, 0, width, height);
 
-  // 3. Soft-focus Depth-of-Field Architectural & Floral Stage Elements
   ctx.save();
   ctx.filter = `blur(${Math.max(1.5, Math.round(minDim * 0.0025))}px)`;
 
@@ -330,7 +317,6 @@ export function renderPresetBackdropToCanvas(preset, width = 1800, height = 1200
     const strands = 16;
     for (let i = 0; i < strands; i += 1) {
       const x = (width / (strands + 1)) * (i + 1);
-      // Shorter in the center so garlands frame around the subject's face nicely
       const distFromCenter = Math.abs(i - (strands - 1) / 2) / (strands / 2);
       const len = height * (0.28 + distFromCenter * 0.42 + (i % 2) * 0.05);
       ctx.strokeStyle = `${c3}48`;
@@ -347,7 +333,6 @@ export function renderPresetBackdropToCanvas(preset, width = 1800, height = 1200
       }
     }
   } else if (preset.motif === 'floralArch') {
-    // Soft glowing studio floral halo & layered petal bokeh clouds (no harsh dots!)
     const cx = width * 0.5;
     const cy = focalY * 1.08;
     const rx = width * 0.38;
@@ -372,21 +357,6 @@ export function renderPresetBackdropToCanvas(preset, width = 1800, height = 1200
     const inset = minDim * 0.07;
     ctx.strokeRect(inset, inset, width - inset * 2, height - inset * 2.2);
     ctx.strokeRect(inset * 1.45, inset * 1.45, width - inset * 2.9, height - inset * 3.1);
-  } else if (preset.motif === 'neon') {
-    // Framed directly behind head & shoulders at focalY with rich neon bloom
-    ctx.shadowColor = c2;
-    ctx.shadowBlur = minDim * 0.045;
-    ctx.strokeStyle = c3;
-    ctx.lineWidth = Math.max(5, minDim * 0.006);
-    ctx.beginPath();
-    ctx.arc(width * 0.5, focalY, minDim * 0.31, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.strokeStyle = c2;
-    ctx.lineWidth = Math.max(4, minDim * 0.0045);
-    ctx.beginPath();
-    ctx.arc(width * 0.5, focalY, minDim * 0.36, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.shadowBlur = 0;
   } else if (preset.motif === 'chandelier' || preset.motif === 'fireworks') {
     for (let k = 0; k < 5; k += 1) {
       const bx = width * (0.15 + k * 0.175);
@@ -403,7 +373,6 @@ export function renderPresetBackdropToCanvas(preset, width = 1800, height = 1200
   }
   ctx.restore();
 
-  // 4. Rich 85mm f/1.4 Optical Depth-of-Field Bokeh Orbs across full scene
   const orbCount = 58;
   for (let i = 0; i < orbCount; i += 1) {
     const x = rand() * width;
@@ -426,7 +395,6 @@ export function renderPresetBackdropToCanvas(preset, width = 1800, height = 1200
     ctx.fill();
   }
 
-  // 5. Smooth photographic studio vignette (no sharp lines anywhere)
   const vig = ctx.createRadialGradient(
     width * 0.5,
     focalY,
@@ -436,7 +404,7 @@ export function renderPresetBackdropToCanvas(preset, width = 1800, height = 1200
     Math.max(width, height) * 0.72
   );
   vig.addColorStop(0, 'rgba(0,0,0,0)');
-  vig.addColorStop(1, 'rgba(0,0,0,0.52)');
+  vig.addColorStop(1, 'rgba(0,0,0,0.42)');
   ctx.fillStyle = vig;
   ctx.fillRect(0, 0, width, height);
 

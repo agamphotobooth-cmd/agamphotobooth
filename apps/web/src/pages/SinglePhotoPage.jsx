@@ -63,8 +63,8 @@ export default function SinglePhotoPage() {
     if (navigator.share) {
       try {
         await navigator.share({
-          title: event?.title || 'AGAM AI Studio Portrait',
-          text: `My AI Studio Portrait from ${event?.title || 'AGAM Wedding Studio'}`,
+          title: event?.title || 'AGAM Studio Portrait',
+          text: `My Studio Portrait from ${event?.title || 'AGAM Wedding Studio'}`,
           url: shareUrl,
         });
         return;

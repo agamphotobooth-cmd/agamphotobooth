@@ -14,6 +14,7 @@ import {
   Wifi,
   Sparkles,
   Printer,
+  Camera,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import {
@@ -24,11 +25,13 @@ import {
   deletePhoto,
 } from '../lib/api';
 import { preparePhotoForUpload } from '../lib/imageCompress';
+import { preloadBgRemovalEngine } from '../lib/bgRemoval';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { CameraLoader } from '../components/BrandMark';
 import QrPreviewModal from '../components/QrPreviewModal';
 import CameraDropdown from '../components/CameraDropdown';
 import PrintPhotoModal from '../components/PrintPhotoModal';
+import EditBackdropModal from '../components/EditBackdropModal';
 
 export default function EventGalleryPage() {
   const { eventId } = useParams();
@@ -48,12 +51,18 @@ export default function EventGalleryPage() {
   const [cameraModalOpen, setCameraModalOpen] = useState(false);
   const [lightboxPhoto, setLightboxPhoto] = useState(null);
   const [printPhoto, setPrintPhoto] = useState(null);
+  const [editPhoto, setEditPhoto] = useState(null);
 
   useEffect(() => {
     if (!authLoading && !user) {
       navigate('/', { replace: true });
     }
   }, [user, authLoading, navigate]);
+
+  // Warm up BRIA RMBG-1.4 in the background Web Worker while viewing the gallery
+  useEffect(() => {
+    preloadBgRemovalEngine();
+  }, []);
 
   useEffect(() => {
     if (!accessToken || !eventId) return;
@@ -231,10 +240,10 @@ export default function EventGalleryPage() {
                   type="button"
                   onClick={() => navigate(`/dashboard/events/${event.id}/kiosk`)}
                   className="h-10 px-3.5 sm:px-4 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-xs sm:text-sm font-semibold text-amber-300 inline-flex items-center gap-2 transition"
-                  title="Launch Fullscreen 10-Step AI Photo Booth Kiosk"
+                  title="Launch Fullscreen Photo Booth"
                 >
-                  <Sparkles className="w-4 h-4 text-amber-400" />
-                  <span className="hidden sm:inline">AI Booth</span>
+                  <Camera className="w-4 h-4 text-amber-400" />
+                  <span className="hidden sm:inline">Photo Booth</span>
                 </button>
 
                 <div className="relative">
@@ -319,8 +328,8 @@ export default function EventGalleryPage() {
                     onClick={() => navigate(`/dashboard/events/${event.id}/kiosk`)}
                     className="h-10 px-4 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-xs sm:text-sm font-semibold text-amber-300 inline-flex items-center gap-2 transition"
                   >
-                    <Sparkles className="w-4 h-4 text-amber-400" />
-                    Launch AI Booth
+                    <Camera className="w-4 h-4 text-amber-400" />
+                    Launch Photo Booth
                   </button>
                 )}
                 <button
@@ -348,8 +357,8 @@ export default function EventGalleryPage() {
             {photos.map((photo) => (
               <div
                 key={photo.id}
-                className={`group relative rounded-lg overflow-hidden bg-[#111113] border border-zinc-800 aspect-[4/3] ${
-                  photo.is_hidden ? 'opacity-50' : ''
+                className={`group relative rounded-xl overflow-hidden bg-[#111113] border border-zinc-800/90 hover:border-zinc-600 aspect-[4/3] shadow-sm transition-colors ${
+                  photo.is_hidden ? 'opacity-60' : ''
                 }`}
               >
                 <img
@@ -357,29 +366,21 @@ export default function EventGalleryPage() {
                   alt="Event photo"
                   loading="lazy"
                   onClick={() => setLightboxPhoto(photo)}
-                  className="w-full h-full object-cover cursor-pointer"
+                  className="w-full h-full object-cover cursor-pointer transition-transform duration-300 group-hover:scale-[1.03]"
                 />
 
                 {photo.is_hidden && (
-                  <span className="absolute top-2 left-2 px-2 py-0.5 rounded bg-black/80 text-[10px] font-medium text-zinc-300">
+                  <span className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-md bg-black/80 backdrop-blur-sm border border-zinc-700/70 text-[10px] font-semibold tracking-wide uppercase text-zinc-200">
                     Hidden
                   </span>
                 )}
 
-                <div className="absolute inset-x-0 bottom-0 p-2 bg-gradient-to-t from-black/85 via-black/40 to-transparent opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition flex items-center justify-end gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setPrintPhoto(photo)}
-                    className="h-7 px-2 rounded bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold text-[11px] inline-flex items-center gap-1 shadow"
-                    title="Print 4×6 / Custom Size"
-                  >
-                    <Printer className="w-3.5 h-3.5" />
-                    <span className="hidden xl:inline">Print</span>
-                  </button>
+                {/* Top-Right: Subtle Utility Actions Pill (Hide / Download / Delete) */}
+                <div className="absolute top-2 right-2 flex items-center gap-0.5 p-1 rounded-lg bg-zinc-950/75 backdrop-blur-md border border-white/10 shadow-lg opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity duration-200">
                   <button
                     type="button"
                     onClick={() => handleToggleHidden(photo)}
-                    className="h-7 w-7 rounded bg-black/70 hover:bg-black text-zinc-200 flex items-center justify-center"
+                    className="h-7 w-7 rounded-md hover:bg-white/15 text-zinc-200 hover:text-white flex items-center justify-center transition"
                     title={photo.is_hidden ? 'Show to guests' : 'Hide from guests'}
                   >
                     {photo.is_hidden ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
@@ -389,7 +390,7 @@ export default function EventGalleryPage() {
                     download={`agam-${photo.id}.jpg`}
                     target="_blank"
                     rel="noreferrer"
-                    className="h-7 w-7 rounded bg-black/70 hover:bg-black text-zinc-200 flex items-center justify-center"
+                    className="h-7 w-7 rounded-md hover:bg-white/15 text-zinc-200 hover:text-white flex items-center justify-center transition"
                     title="Download"
                   >
                     <Download className="w-3.5 h-3.5" />
@@ -397,10 +398,32 @@ export default function EventGalleryPage() {
                   <button
                     type="button"
                     onClick={() => handleDelete(photo)}
-                    className="h-7 w-7 rounded bg-black/70 hover:bg-red-600 text-zinc-200 flex items-center justify-center"
+                    className="h-7 w-7 rounded-md hover:bg-red-500/85 text-zinc-200 hover:text-white flex items-center justify-center transition"
                     title="Delete"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+
+                {/* Bottom: Clean Primary Actions Bar (Edit & Print) */}
+                <div className="absolute inset-x-0 bottom-0 p-2.5 bg-gradient-to-t from-black/85 via-black/45 to-transparent opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity duration-200 flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setEditPhoto(photo)}
+                    className="flex-1 h-8 px-2.5 rounded-lg bg-zinc-950/80 hover:bg-zinc-900 backdrop-blur-md border border-white/15 hover:border-amber-400/60 text-zinc-100 hover:text-amber-300 font-semibold text-xs inline-flex items-center justify-center gap-1.5 shadow transition"
+                    title="Edit Background & Backdrops"
+                  >
+                    <Sparkles className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                    <span>Edit</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPrintPhoto(photo)}
+                    className="flex-1 h-8 px-2.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-zinc-950 font-bold text-xs inline-flex items-center justify-center gap-1.5 shadow transition"
+                    title="Print 4×6 / Custom Size"
+                  >
+                    <Printer className="w-3.5 h-3.5 shrink-0" />
+                    <span>Print</span>
                   </button>
                 </div>
               </div>
@@ -419,6 +442,18 @@ export default function EventGalleryPage() {
             className="absolute top-4 right-4 flex items-center gap-2.5"
             onClick={(e) => e.stopPropagation()}
           >
+            <button
+              type="button"
+              onClick={() => {
+                const target = lightboxPhoto;
+                setLightboxPhoto(null);
+                setEditPhoto(target);
+              }}
+              className="h-10 px-4 rounded-xl bg-zinc-900/90 hover:bg-zinc-800 border border-amber-500/40 text-amber-300 text-xs sm:text-sm font-semibold inline-flex items-center gap-2 shadow-lg transition"
+            >
+              <Sparkles className="w-4 h-4" />
+              Edit BG
+            </button>
             <button
               type="button"
               onClick={() => {
@@ -448,6 +483,20 @@ export default function EventGalleryPage() {
           />
         </div>
       )}
+
+      <EditBackdropModal
+        photo={editPhoto}
+        event={event}
+        accessToken={accessToken}
+        onClose={() => setEditPhoto(null)}
+        onSaved={(newPhoto) => {
+          if (newPhoto) {
+            setPhotos((prev) =>
+              prev.some((p) => p.id === newPhoto.id) ? prev : [newPhoto, ...prev]
+            );
+          }
+        }}
+      />
 
       <PrintPhotoModal
         photo={printPhoto}

@@ -1,6 +1,13 @@
 import { useEffect, useState } from 'react';
-import { Printer, X, QrCode } from 'lucide-react';
-import { PRINT_PRESET_OPTIONS, printBoothPhoto } from '../lib/printEngine';
+import { Printer, X, QrCode, Plus, Trash2 } from 'lucide-react';
+import {
+  PRINT_PRESET_OPTIONS,
+  printBoothPhoto,
+  loadCustomPrintSizes,
+  saveCustomPrintSize,
+  deleteCustomPrintSize,
+  findMatchingCustomSize,
+} from '../lib/printEngine';
 import { updateEventKioskSettings } from '../lib/api';
 
 export default function PrintPhotoModal({
@@ -10,57 +17,140 @@ export default function PrintPhotoModal({
   onClose,
   onEventUpdated,
 }) {
-  const [preset, setPreset] = useState(event?.print_preset || '4x6_landscape');
+  const [customSizes, setCustomSizes] = useState([]);
+  const [selectedOption, setSelectedOption] = useState(event?.print_preset || '4x6_landscape');
   const [widthMm, setWidthMm] = useState(Number(event?.print_width_mm) || 152.4);
   const [heightMm, setHeightMm] = useState(Number(event?.print_height_mm) || 101.6);
+  const [customLabel, setCustomLabel] = useState('');
   const [copies, setCopies] = useState(1);
   const [fitMode, setFitMode] = useState('cover'); // 'cover' | 'contain'
   const [printing, setPrinting] = useState(false);
+  const [sizeError, setSizeError] = useState('');
 
   useEffect(() => {
     if (photo && event) {
-      const p = event.print_preset || '4x6_landscape';
-      setPreset(p);
-      const found = PRINT_PRESET_OPTIONS.find((o) => o.id === p);
-      setWidthMm(found?.widthMm || Number(event.print_width_mm) || 152.4);
-      setHeightMm(found?.heightMm || Number(event.print_height_mm) || 101.6);
+      const saved = loadCustomPrintSizes();
+      setCustomSizes(saved);
+      setSizeError('');
+      setCustomLabel('');
       setCopies(1);
+
+      const p = event.print_preset || '4x6_landscape';
+      const found = PRINT_PRESET_OPTIONS.find((o) => o.id === p);
+      const w = found?.widthMm || Number(event.print_width_mm) || 152.4;
+      const h = found?.heightMm || Number(event.print_height_mm) || 101.6;
+
+      setWidthMm(w);
+      setHeightMm(h);
+
+      if (p === 'custom') {
+        const match = findMatchingCustomSize(w, h, saved);
+        setSelectedOption(match ? match.id : 'custom');
+      } else {
+        setSelectedOption(p);
+      }
     }
   }, [photo, event]);
 
   if (!photo || !event) return null;
 
-  const handlePresetChange = (nextId) => {
-    setPreset(nextId);
-    const found = PRINT_PRESET_OPTIONS.find((o) => o.id === nextId);
+  const isCustomInputOpen = selectedOption === 'custom';
+  const activeSavedCustom = customSizes.find((s) => s.id === selectedOption) || null;
+  const standardPresets = PRINT_PRESET_OPTIONS.filter((o) => o.id !== 'custom');
+
+  const handleOptionChange = (val) => {
+    setSizeError('');
+    setSelectedOption(val);
+    const found = PRINT_PRESET_OPTIONS.find((o) => o.id === val);
     if (found?.widthMm && found?.heightMm) {
       setWidthMm(found.widthMm);
       setHeightMm(found.heightMm);
+      return;
+    }
+    const saved = customSizes.find((s) => s.id === val);
+    if (saved) {
+      setWidthMm(saved.widthMm);
+      setHeightMm(saved.heightMm);
+    }
+  };
+
+  const handleAddCustomSize = () => {
+    setSizeError('');
+    try {
+      const { item, list } = saveCustomPrintSize({
+        label: customLabel,
+        widthMm,
+        heightMm,
+      });
+      setCustomSizes(list);
+      setSelectedOption(item.id);
+      setWidthMm(item.widthMm);
+      setHeightMm(item.heightMm);
+      setCustomLabel('');
+    } catch (err) {
+      setSizeError(err.message || 'Invalid custom size.');
+    }
+  };
+
+  const handleDeleteSavedSize = (id) => {
+    const nextList = deleteCustomPrintSize(id);
+    setCustomSizes(nextList);
+    if (selectedOption === id) {
+      setSelectedOption('4x6_landscape');
+      setWidthMm(152.4);
+      setHeightMm(101.6);
     }
   };
 
   const handlePrint = async () => {
     setPrinting(true);
+    setSizeError('');
+
+    let targetPreset = selectedOption;
+    let finalW = Number(widthMm) || 152.4;
+    let finalH = Number(heightMm) || 101.6;
+
+    if (selectedOption === 'custom') {
+      try {
+        const { item, list } = saveCustomPrintSize({
+          label: customLabel,
+          widthMm: finalW,
+          heightMm: finalH,
+        });
+        setCustomSizes(list);
+        setSelectedOption(item.id);
+        setCustomLabel('');
+        targetPreset = 'custom';
+        finalW = item.widthMm;
+        finalH = item.heightMm;
+      } catch (err) {
+        setSizeError(err.message || 'Invalid custom size.');
+        setPrinting(false);
+        return;
+      }
+    } else if (selectedOption.startsWith('saved_')) {
+      targetPreset = 'custom';
+    }
+
     const printEventConfig = {
       ...event,
-      print_preset: preset,
-      print_width_mm: Number(widthMm) || 152.4,
-      print_height_mm: Number(heightMm) || 101.6,
+      print_preset: targetPreset,
+      print_width_mm: finalW,
+      print_height_mm: finalH,
     };
 
     try {
-      // Save chosen preset/size to event defaults quietly in background if changed
       if (
         accessToken &&
-        (preset !== event.print_preset ||
-          Number(widthMm) !== Number(event.print_width_mm) ||
-          Number(heightMm) !== Number(event.print_height_mm))
+        (targetPreset !== event.print_preset ||
+          finalW !== Number(event.print_width_mm) ||
+          finalH !== Number(event.print_height_mm))
       ) {
         updateEventKioskSettings(accessToken, {
           eventId: event.id,
-          print_preset: preset,
-          print_width_mm: Number(widthMm) || 152.4,
-          print_height_mm: Number(heightMm) || 101.6,
+          print_preset: targetPreset,
+          print_width_mm: finalW,
+          print_height_mm: finalH,
         })
           .then((res) => {
             if (res?.event) onEventUpdated?.(res.event);
@@ -118,7 +208,7 @@ export default function PrintPhotoModal({
                 maxHeight: '220px',
               }}
             >
-              {preset === '2x6_strip' ? (
+              {selectedOption === '2x6_strip' ? (
                 <div className="w-full h-full flex flex-col justify-between p-1.5 gap-1 bg-[#09090B]">
                   <img
                     src={photo.public_url}
@@ -155,53 +245,100 @@ export default function PrintPhotoModal({
 
           {/* Print Controls */}
           <div className="sm:col-span-6 space-y-4">
-            {/* Paper Preset */}
+            {/* Paper Preset & Saved Custom Sizes */}
             <div className="space-y-1.5">
               <label className="text-xs font-medium text-zinc-300">Paper Size</label>
               <select
-                value={preset}
-                onChange={(e) => handlePresetChange(e.target.value)}
+                value={selectedOption}
+                onChange={(e) => handleOptionChange(e.target.value)}
                 className="w-full h-10 px-3 rounded-lg bg-[#18181B] border border-zinc-800 text-xs text-zinc-100 focus:outline-none focus:border-amber-500"
               >
-                {PRINT_PRESET_OPTIONS.map((opt) => (
-                  <option key={opt.id} value={opt.id}>
-                    {opt.label}
-                  </option>
-                ))}
+                <optgroup label="Standard Sizes">
+                  {standardPresets.map((opt) => (
+                    <option key={opt.id} value={opt.id}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </optgroup>
+                {customSizes.length > 0 && (
+                  <optgroup label="Saved Custom Sizes">
+                    {customSizes.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.label} — {s.widthMm} × {s.heightMm} mm
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                <option value="custom">+ Add Custom Size (mm / inches)</option>
               </select>
 
-              {preset === 'custom' && (
-                <div className="grid grid-cols-2 gap-2 pt-1">
-                  <div>
-                    <span className="text-[10px] text-zinc-400">
-                      Width (mm) · {(safeW / 25.4).toFixed(1)}"
-                    </span>
-                    <input
-                      type="number"
-                      step="0.1"
-                      min="30"
-                      max="600"
-                      value={widthMm}
-                      onChange={(e) => setWidthMm(e.target.value)}
-                      className="mt-0.5 w-full h-9 px-2.5 rounded-lg bg-[#18181B] border border-zinc-800 text-xs text-white"
-                    />
-                  </div>
-                  <div>
-                    <span className="text-[10px] text-zinc-400">
-                      Height (mm) · {(safeH / 25.4).toFixed(1)}"
-                    </span>
-                    <input
-                      type="number"
-                      step="0.1"
-                      min="30"
-                      max="600"
-                      value={heightMm}
-                      onChange={(e) => setHeightMm(e.target.value)}
-                      className="mt-0.5 w-full h-9 px-2.5 rounded-lg bg-[#18181B] border border-zinc-800 text-xs text-white"
-                    />
-                  </div>
+              {activeSavedCustom && (
+                <div className="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-[#18181B]/70 border border-zinc-800 text-[11px] text-zinc-300">
+                  <span className="truncate">{activeSavedCustom.label}</span>
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteSavedSize(activeSavedCustom.id)}
+                    className="text-zinc-400 hover:text-red-400 inline-flex items-center gap-1 shrink-0 transition"
+                    title="Remove saved size"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                    Remove
+                  </button>
                 </div>
               )}
+
+              {isCustomInputOpen && (
+                <div className="p-2.5 rounded-lg bg-[#18181B]/80 border border-zinc-800 space-y-2">
+                  <input
+                    type="text"
+                    maxLength={40}
+                    value={customLabel}
+                    onChange={(e) => setCustomLabel(e.target.value)}
+                    placeholder='Size name (e.g. 5×7" Portrait)'
+                    className="w-full h-8 px-2.5 rounded bg-[#09090B] border border-zinc-800 text-xs text-white placeholder:text-zinc-500"
+                  />
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <span className="text-[10px] text-zinc-400">
+                        Width (mm) · {(safeW / 25.4).toFixed(1)}"
+                      </span>
+                      <input
+                        type="number"
+                        step="0.1"
+                        min="30"
+                        max="600"
+                        value={widthMm}
+                        onChange={(e) => setWidthMm(e.target.value)}
+                        className="mt-0.5 w-full h-8 px-2.5 rounded bg-[#09090B] border border-zinc-800 text-xs text-white"
+                      />
+                    </div>
+                    <div>
+                      <span className="text-[10px] text-zinc-400">
+                        Height (mm) · {(safeH / 25.4).toFixed(1)}"
+                      </span>
+                      <input
+                        type="number"
+                        step="0.1"
+                        min="30"
+                        max="600"
+                        value={heightMm}
+                        onChange={(e) => setHeightMm(e.target.value)}
+                        className="mt-0.5 w-full h-8 px-2.5 rounded bg-[#09090B] border border-zinc-800 text-xs text-white"
+                      />
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleAddCustomSize}
+                    className="w-full h-8 rounded bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[11px] font-semibold text-amber-400 inline-flex items-center justify-center gap-1 transition"
+                  >
+                    <Plus className="w-3 h-3" />
+                    Add to List
+                  </button>
+                </div>
+              )}
+
+              {sizeError && <p className="text-[11px] text-red-400">{sizeError}</p>}
             </div>
 
             {/* Crop / Fit Mode */}

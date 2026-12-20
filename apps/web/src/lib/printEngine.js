@@ -25,6 +25,88 @@ export const PRINT_PRESET_OPTIONS = [
   },
 ];
 
+const CUSTOM_SIZES_STORAGE_KEY = 'agam_custom_print_sizes_v1';
+
+export function loadCustomPrintSizes() {
+  try {
+    const raw = localStorage.getItem(CUSTOM_SIZES_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (item) =>
+        item &&
+        typeof item.id === 'string' &&
+        typeof item.label === 'string' &&
+        Number.isFinite(Number(item.widthMm)) &&
+        Number.isFinite(Number(item.heightMm))
+    );
+  } catch {
+    return [];
+  }
+}
+
+export function saveCustomPrintSize({ label, widthMm, heightMm }) {
+  const w = Number(Number(widthMm).toFixed(1));
+  const h = Number(Number(heightMm).toFixed(1));
+  if (!Number.isFinite(w) || !Number.isFinite(h) || w < 30 || w > 600 || h < 30 || h > 600) {
+    throw new Error('Width and height must be between 30 and 600 mm.');
+  }
+
+  const trimmedLabel = (label || '').trim();
+  const displayLabel =
+    trimmedLabel ||
+    `${(w / 25.4).toFixed(1)}" × ${(h / 25.4).toFixed(1)}" (${w}×${h} mm)`;
+
+  const existing = loadCustomPrintSizes();
+  const duplicateIdx = existing.findIndex(
+    (s) => Math.abs(s.widthMm - w) < 0.2 && Math.abs(s.heightMm - h) < 0.2
+  );
+
+  let savedItem;
+  let nextList;
+  if (duplicateIdx >= 0) {
+    savedItem = { ...existing[duplicateIdx], label: displayLabel, widthMm: w, heightMm: h };
+    nextList = existing.map((item, idx) => (idx === duplicateIdx ? savedItem : item));
+  } else {
+    savedItem = {
+      id: `saved_${Date.now()}`,
+      label: displayLabel,
+      widthMm: w,
+      heightMm: h,
+    };
+    nextList = [...existing, savedItem];
+  }
+
+  try {
+    localStorage.setItem(CUSTOM_SIZES_STORAGE_KEY, JSON.stringify(nextList));
+  } catch {
+    // Ignore storage quota errors
+  }
+
+  return { item: savedItem, list: nextList };
+}
+
+export function deleteCustomPrintSize(id) {
+  const nextList = loadCustomPrintSizes().filter((item) => item.id !== id);
+  try {
+    localStorage.setItem(CUSTOM_SIZES_STORAGE_KEY, JSON.stringify(nextList));
+  } catch {
+    // Ignore storage quota errors
+  }
+  return nextList;
+}
+
+export function findMatchingCustomSize(widthMm, heightMm, customSizes = []) {
+  const w = Number(widthMm);
+  const h = Number(heightMm);
+  if (!Number.isFinite(w) || !Number.isFinite(h)) return null;
+  return (
+    customSizes.find((s) => Math.abs(s.widthMm - w) < 0.2 && Math.abs(s.heightMm - h) < 0.2) ||
+    null
+  );
+}
+
 export function resolvePrintSizeMm(event = {}) {
   const preset = event?.print_preset || '4x6_landscape';
   const found = PRINT_PRESET_OPTIONS.find((p) => p.id === preset);

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Camera, Wifi, RefreshCw, Upload, FlipHorizontal } from 'lucide-react';
+import { Camera, Wifi, RefreshCw, FlipHorizontal } from 'lucide-react';
 import { fetchEventPhotos } from '../../lib/api';
 import { supabase, isSupabaseConfigured } from '../../lib/supabase';
 import { CameraLoader } from '../BrandMark';
@@ -37,7 +37,6 @@ export default function KioskCaptureStep({
 
   const videoRef = useRef(null);
   const streamRef = useRef(null);
-  const fileInputRef = useRef(null);
   const baselineIdsRef = useRef(null);
   const triggeredDslrRef = useRef(false);
 
@@ -229,18 +228,6 @@ export default function KioskCaptureStep({
     }
   };
 
-  const handleFileUpload = (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onloadend = () => {
-      if (typeof reader.result === 'string') {
-        onCaptured({ dataUrl: reader.result, source: 'kiosk_webcam' });
-      }
-    };
-    reader.readAsDataURL(file);
-  };
-
   const frameWidthClass =
     groupType === 'solo' ? 'w-[44%]' : groupType === 'couple' ? 'w-[66%]' : 'w-[86%]';
 
@@ -287,16 +274,9 @@ export default function KioskCaptureStep({
                 <button
                   type="button"
                   onClick={() => setMode('dslr')}
-                  className="h-10 px-4 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs font-semibold text-white"
+                  className="h-10 px-5 rounded-xl studio-primary-btn text-xs font-semibold"
                 >
                   Use Wireless DSLR
-                </button>
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  className="h-10 px-4 rounded-xl studio-primary-btn text-xs font-semibold"
-                >
-                  {t.uploadFallbackBtn}
                 </button>
               </div>
             </div>
@@ -390,14 +370,6 @@ export default function KioskCaptureStep({
       )}
 
       {/* Action Footer */}
-      <input
-        ref={fileInputRef}
-        type="file"
-        accept="image/jpeg,image/png,image/webp"
-        onChange={handleFileUpload}
-        className="hidden"
-      />
-
       <div className="w-full flex flex-wrap items-center justify-between gap-3 pt-1">
         <button
           type="button"
@@ -407,28 +379,17 @@ export default function KioskCaptureStep({
           ← {t.back}
         </button>
 
-        <div className="flex items-center gap-3">
+        {mode === 'webcam' && !camError && (
           <button
             type="button"
-            onClick={() => fileInputRef.current?.click()}
-            className="h-12 px-4 rounded-xl bg-[#18181B] hover:bg-zinc-800 border border-zinc-800 text-xs sm:text-sm font-medium text-zinc-300 inline-flex items-center gap-2 transition"
+            disabled={countdown > 0}
+            onClick={startCountdown}
+            className="h-14 px-8 rounded-2xl studio-primary-btn text-base font-extrabold shadow-[0_0_30px_rgba(245,158,11,0.35)] inline-flex items-center gap-2.5 transition disabled:opacity-50"
           >
-            <Upload className="w-4 h-4 text-amber-500" />
-            {t.uploadFallbackBtn}
+            <Camera className="w-5 h-5" />
+            {t.captureBtn}
           </button>
-
-          {mode === 'webcam' && !camError && (
-            <button
-              type="button"
-              disabled={countdown > 0}
-              onClick={startCountdown}
-              className="h-14 px-8 rounded-2xl studio-primary-btn text-base font-extrabold shadow-[0_0_30px_rgba(245,158,11,0.35)] inline-flex items-center gap-2.5 transition disabled:opacity-50"
-            >
-              <Camera className="w-5 h-5" />
-              {t.captureBtn}
-            </button>
-          )}
-        </div>
+        )}
       </div>
     </div>
   );

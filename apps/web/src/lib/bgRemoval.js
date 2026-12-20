@@ -4,6 +4,39 @@ let workerInstance = null;
 let jobCounter = 0;
 const pendingJobs = new Map();
 
+// In-memory LRU cache of processed cutout object URLs (zero quality loss, instant reopen)
+const MAX_CACHE_ENTRIES = 15;
+const cutoutCache = new Map();
+
+export function getCachedCutout(cacheKey) {
+  if (!cacheKey || !cutoutCache.has(cacheKey)) return null;
+  const url = cutoutCache.get(cacheKey);
+  // Refresh LRU position
+  cutoutCache.delete(cacheKey);
+  cutoutCache.set(cacheKey, url);
+  return url;
+}
+
+function setCachedCutout(cacheKey, url) {
+  if (!cacheKey || !url) return;
+  if (cutoutCache.has(cacheKey)) {
+    cutoutCache.delete(cacheKey);
+  }
+  cutoutCache.set(cacheKey, url);
+  if (cutoutCache.size > MAX_CACHE_ENTRIES) {
+    const oldestKey = cutoutCache.keys().next().value;
+    const oldestUrl = cutoutCache.get(oldestKey);
+    cutoutCache.delete(oldestKey);
+    if (oldestUrl && oldestUrl.startsWith('blob:')) {
+      try {
+        URL.revokeObjectURL(oldestUrl);
+      } catch {
+        // Ignore revoke failure
+      }
+    }
+  }
+}
+
 function getOrCreateWorker() {
   if (workerInstance) return workerInstance;
   const worker = new Worker(new URL('./bgRemoval.worker.js', import.meta.url), {
@@ -210,6 +243,20 @@ function cleanStrayIslandsOnMask(maskCanvas) {
   }
 }
 
+const MAX_CUTOUT_EDGE = 2400; // Exceeds 300-DPI 4×6 (1800px) & 6×8 (2400px) while avoiding huge DSLR PNG lag
+
+function canvasToFastObjectUrl(canvas) {
+  return new Promise((resolve) => {
+    canvas.toBlob((blob) => {
+      if (blob) {
+        resolve(URL.createObjectURL(blob));
+      } else {
+        resolve(canvas.toDataURL('image/png'));
+      }
+    }, 'image/png');
+  });
+}
+
 async function applyRawMaskBufferToOriginal(originalImg, maskBuffer, maskW, maskH) {
   const rawMaskCanvas = document.createElement('canvas');
   rawMaskCanvas.width = maskW;
@@ -221,8 +268,11 @@ async function applyRawMaskBufferToOriginal(originalImg, maskBuffer, maskW, mask
   // Strip disconnected tiny background room specks
   cleanStrayIslandsOnMask(rawMaskCanvas);
 
-  const fullW = originalImg.naturalWidth || originalImg.width;
-  const fullH = originalImg.naturalHeight || originalImg.height;
+  const srcW = originalImg.naturalWidth || originalImg.width;
+  const srcH = originalImg.naturalHeight || originalImg.height;
+  const scale = Math.min(1, MAX_CUTOUT_EDGE / Math.max(srcW, srcH));
+  const fullW = Math.max(1, Math.round(srcW * scale));
+  const fullH = Math.max(1, Math.round(srcH * scale));
 
   const maskCanvas = document.createElement('canvas');
   maskCanvas.width = fullW;
@@ -243,13 +293,16 @@ async function applyRawMaskBufferToOriginal(originalImg, maskBuffer, maskW, mask
   outCtx.drawImage(maskCanvas, 0, 0, fullW, fullH);
   outCtx.globalCompositeOperation = 'source-over';
 
-  return outCanvas.toDataURL('image/png');
+  return canvasToFastObjectUrl(outCanvas);
 }
 
 async function applyCloudMaskUrlToOriginal(originalImg, maskSourceUrl) {
   const maskImg = await loadImage(maskSourceUrl);
-  const fullW = originalImg.naturalWidth || originalImg.width;
-  const fullH = originalImg.naturalHeight || originalImg.height;
+  const srcW = originalImg.naturalWidth || originalImg.width;
+  const srcH = originalImg.naturalHeight || originalImg.height;
+  const scale = Math.min(1, MAX_CUTOUT_EDGE / Math.max(srcW, srcH));
+  const fullW = Math.max(1, Math.round(srcW * scale));
+  const fullH = Math.max(1, Math.round(srcH * scale));
 
   const outCanvas = document.createElement('canvas');
   outCanvas.width = fullW;
@@ -260,13 +313,20 @@ async function applyCloudMaskUrlToOriginal(originalImg, maskSourceUrl) {
   outCtx.drawImage(maskImg, 0, 0, fullW, fullH);
   outCtx.globalCompositeOperation = 'source-over';
 
-  return outCanvas.toDataURL('image/png');
+  return canvasToFastObjectUrl(outCanvas);
 }
 
 export async function removePhotoBackground(
   sourceDataUrl,
-  { accessToken, cloudBgEnabled = false, onProgress } = {}
+  { accessToken, cloudBgEnabled = false, cacheKey, onProgress } = {}
 ) {
+  const resolvedKey = cacheKey || sourceDataUrl;
+  const cachedUrl = getCachedCutout(resolvedKey);
+  if (cachedUrl) {
+    onProgress?.(100);
+    return cachedUrl;
+  }
+
   onProgress?.(6);
   const { blob, canvas, originalImg } = await prepareForSegmentation(sourceDataUrl, 1280);
   onProgress?.(14);
@@ -278,6 +338,7 @@ export async function removePhotoBackground(
       if (cloudRes?.mode === 'cloud' && cloudRes?.dataUrl) {
         onProgress?.(90);
         const hiResCutout = await applyCloudMaskUrlToOriginal(originalImg, cloudRes.dataUrl);
+        setCachedCutout(resolvedKey, hiResCutout);
         onProgress?.(100);
         return hiResCutout;
       }
@@ -290,6 +351,7 @@ export async function removePhotoBackground(
   onProgress?.(92);
 
   const hiResCutout = await applyRawMaskBufferToOriginal(originalImg, maskBuffer, maskW, maskH);
+  setCachedCutout(resolvedKey, hiResCutout);
   onProgress?.(100);
   return hiResCutout;
 }

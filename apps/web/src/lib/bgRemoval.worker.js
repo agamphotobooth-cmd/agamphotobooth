@@ -7,39 +7,77 @@ env.allowRemoteModels = true;
 const MODEL_ID = 'briaai/RMBG-1.4';
 
 let enginePromise = null;
+let activeDevice = 'wasm';
+let webgpuDisabled = false;
 
-function loadBriaEngine(onProgress) {
-  if (enginePromise) return enginePromise;
+async function canUseWebGPU() {
+  if (webgpuDisabled) return false;
+  try {
+    if (typeof navigator === 'undefined' || !navigator.gpu) return false;
+    const adapter = await navigator.gpu.requestAdapter();
+    return Boolean(adapter);
+  } catch {
+    return false;
+  }
+}
+
+function buildProcessor() {
+  return AutoProcessor.from_pretrained(MODEL_ID, {
+    config: {
+      do_normalize: true,
+      do_pad: false,
+      do_rescale: true,
+      do_resize: true,
+      image_mean: [0.5, 0.5, 0.5],
+      feature_extractor_type: 'ImageFeatureExtractor',
+      image_std: [1, 1, 1],
+      resample: 2,
+      rescale_factor: 0.00392156862745098,
+      size: { width: 1024, height: 1024 },
+    },
+  });
+}
+
+function buildModel(device, onProgress) {
+  return AutoModel.from_pretrained(MODEL_ID, {
+    config: { model_type: 'custom' },
+    dtype: device === 'webgpu' ? 'fp32' : 'q8',
+    device,
+    progress_callback: (info) => {
+      if (onProgress && info?.status === 'progress' && Number.isFinite(info?.progress)) {
+        onProgress({ pct: info.progress });
+      }
+    },
+  });
+}
+
+function loadBriaEngine(onProgress, forceWasm = false) {
+  if (enginePromise && !(forceWasm && activeDevice === 'webgpu')) return enginePromise;
 
   enginePromise = (async () => {
-    const [model, processor] = await Promise.all([
-      AutoModel.from_pretrained(MODEL_ID, {
-        config: { model_type: 'custom' },
-        dtype: 'q8',
-        device: 'wasm',
-        progress_callback: (info) => {
-          if (onProgress && info?.status === 'progress' && Number.isFinite(info?.progress)) {
-            onProgress({ pct: info.progress });
-          }
-        },
-      }),
-      AutoProcessor.from_pretrained(MODEL_ID, {
-        config: {
-          do_normalize: true,
-          do_pad: false,
-          do_rescale: true,
-          do_resize: true,
-          image_mean: [0.5, 0.5, 0.5],
-          feature_extractor_type: 'ImageFeatureExtractor',
-          image_std: [1, 1, 1],
-          resample: 2,
-          rescale_factor: 0.00392156862745098,
-          size: { width: 1024, height: 1024 },
-        },
-      }),
-    ]);
+    const preferWebGpu = !forceWasm && (await canUseWebGPU());
+    const processorPromise = buildProcessor();
 
-    return { model, processor };
+    if (preferWebGpu) {
+      try {
+        const [model, processor] = await Promise.all([
+          buildModel('webgpu', onProgress),
+          processorPromise,
+        ]);
+        activeDevice = 'webgpu';
+        return { model, processor, device: 'webgpu' };
+      } catch {
+        // Fall back transparently to reliable WASM q8 engine
+        webgpuDisabled = true;
+      }
+    }
+
+    const [model, processor] = await Promise.all([
+      buildModel('wasm', onProgress),
+      processorPromise,
+    ]);
+    activeDevice = 'wasm';
+    return { model, processor, device: 'wasm' };
   })().catch((err) => {
     // Allow retry if initial network fetch was interrupted
     enginePromise = null;
@@ -68,10 +106,10 @@ self.onmessage = async (event) => {
   }
 
   if (type === 'segment') {
-    try {
-      const { model, processor } = await loadBriaEngine(({ pct }) => {
+    const runInference = async (forceWasm = false) => {
+      const { model, processor, device } = await loadBriaEngine(({ pct }) => {
         self.postMessage({ id, type: 'progress', pct });
-      });
+      }, forceWasm);
 
       const image = await RawImage.fromBlob(blob);
       const { pixel_values } = await processor(image);
@@ -97,6 +135,31 @@ self.onmessage = async (event) => {
         if (v > maxVal) maxVal = v;
       }
       const range = maxVal - minVal;
+
+      return { raw, minVal, maxVal, range, maskW, maskH, pixelCount, device };
+    };
+
+    try {
+      let result;
+      try {
+        result = await runInference(false);
+        // Guard against WebGPU returning a flat/empty mask on certain drivers
+        if (result.device === 'webgpu' && result.range < 1e-5) {
+          webgpuDisabled = true;
+          enginePromise = null;
+          result = await runInference(true);
+        }
+      } catch (firstErr) {
+        if (activeDevice === 'webgpu' && !webgpuDisabled) {
+          webgpuDisabled = true;
+          enginePromise = null;
+          result = await runInference(true);
+        } else {
+          throw firstErr;
+        }
+      }
+
+      const { raw, minVal, range, maskW, maskH, pixelCount } = result;
 
       const rgba = new Uint8ClampedArray(pixelCount * 4);
       if (range < 1e-5) {
