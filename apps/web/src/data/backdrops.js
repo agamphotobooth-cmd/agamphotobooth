@@ -32,6 +32,7 @@ export const READY_BACKDROPS = [
     ambientTint: 'rgba(255, 248, 235, 0.06)',
     motif: 'arches',
     bokehColor: '#fef9c3',
+    imageUrl: '/backdrops/parisian-haussmann-arch.jpg',
   },
   {
     id: 'minimalist-sculpted-plaster',
@@ -77,6 +78,7 @@ export const READY_BACKDROPS = [
     ambientTint: 'rgba(214, 192, 168, 0.07)',
     motif: 'artDeco',
     bokehColor: '#f5e6d3',
+    imageUrl: '/backdrops/warm-sand-textured-canvas.jpg',
   },
   {
     id: 'classic-bw-glamour',
@@ -87,6 +89,7 @@ export const READY_BACKDROPS = [
     ambientTint: 'rgba(255, 255, 255, 0.04)',
     motif: 'artDeco',
     bokehColor: '#f4f4f5',
+    imageUrl: '/backdrops/classic-bw-glamour.jpg',
   },
   {
     id: 'soft-pearl-grey-studio',
@@ -97,6 +100,7 @@ export const READY_BACKDROPS = [
     ambientTint: 'rgba(244, 244, 245, 0.05)',
     motif: 'artDeco',
     bokehColor: '#ffffff',
+    imageUrl: '/backdrops/soft-pearl-grey-studio.jpg',
   },
 
   // 9-12: Modern Floral & Botanical
@@ -142,6 +146,7 @@ export const READY_BACKDROPS = [
     ambientTint: 'rgba(187, 247, 208, 0.06)',
     motif: 'arches',
     bokehColor: '#fef9c3',
+    imageUrl: '/backdrops/lush-conservatory-glasshouse.jpg',
   },
 
   // 13-16: Destination & Golden Hour
@@ -176,6 +181,7 @@ export const READY_BACKDROPS = [
     ambientTint: 'rgba(254, 240, 138, 0.07)',
     motif: 'garlands',
     bokehColor: '#fef08a',
+    imageUrl: '/backdrops/misty-pine-forest-meadow.jpg',
   },
   {
     id: 'rooftop-skyline-twilight',
@@ -221,6 +227,7 @@ export const READY_BACKDROPS = [
     ambientTint: 'rgba(52, 211, 153, 0.06)',
     motif: 'pillars',
     bokehColor: '#fde68a',
+    imageUrl: '/backdrops/velvet-emerald-curtain.jpg',
   },
   {
     id: 'starry-fairy-light-canopy',
@@ -231,6 +238,7 @@ export const READY_BACKDROPS = [
     ambientTint: 'rgba(250, 204, 21, 0.09)',
     motif: 'fairyLights',
     bokehColor: '#fde68a',
+    imageUrl: '/backdrops/starry-fairy-light-canopy.jpg',
   },
 ];
 
