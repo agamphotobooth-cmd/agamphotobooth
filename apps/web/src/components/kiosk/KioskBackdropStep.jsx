@@ -1,14 +1,51 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Sparkles, Check, Wand2, ArrowRight, RotateCcw, Layers } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Check, Upload, ArrowRight, RotateCcw, Layers, X } from 'lucide-react';
 import {
   BACKDROP_CATEGORIES,
   READY_BACKDROPS,
-  CUSTOM_STYLE_CHIPS,
   getPresetThumbnailDataUrl,
 } from '../../data/backdrops';
-import { generateCustomAiBackdrop } from '../../lib/api';
-import { compositeStudioPortrait, getPrintCanvasDimensions } from '../../lib/compositor';
+import { compositeStudioPortrait } from '../../lib/compositor';
 import { CameraLoader } from '../BrandMark';
+
+/**
+ * Optimizes an uploaded custom backdrop file to print-ready HD (max 1920px longest edge)
+ * so huge 15-25 MB Photoshop/Canva files load instantaneously and save cleanly per event.
+ */
+function fileToOptimizedBackdropDataUrl(file, maxEdge = 1920) {
+  return new Promise((resolve, reject) => {
+    const objUrl = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const srcW = img.naturalWidth || img.width;
+        const srcH = img.naturalHeight || img.height;
+        const scale = Math.min(1, maxEdge / Math.max(srcW, srcH));
+        const w = Math.max(1, Math.round(srcW * scale));
+        const h = Math.max(1, Math.round(srcH * scale));
+
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(img, 0, 0, w, h);
+
+        resolve(canvas.toDataURL('image/jpeg', 0.9));
+      } catch (err) {
+        reject(err);
+      } finally {
+        URL.revokeObjectURL(objUrl);
+      }
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(objUrl);
+      reject(new Error('Could not decode uploaded backdrop image.'));
+    };
+    img.src = objUrl;
+  });
+}
 
 export default function KioskBackdropStep({
   t,
@@ -17,25 +54,23 @@ export default function KioskBackdropStep({
   studioName,
   groupType,
   cutoutDataUrl,
-  accessToken,
   selectedPresetId,
   customBackdrops,
   selectedCustomId,
   onSelectCutoutOnly,
   onSelectPreset,
   onSelectCustom,
-  onAddCustomBackdrop,
+  onAddCustomBackdrops,
+  onRemoveCustomBackdrop,
   onFinalize,
   onRetake,
   finalizing = false,
 }) {
   const [category, setCategory] = useState('all');
-  const [showCustomCreator, setShowCustomCreator] = useState(false);
-  const [prompt, setPrompt] = useState('');
-  const [selectedStyle, setSelectedStyle] = useState('Royal Palace');
-  const [generating, setGenerating] = useState(false);
-  const [genError, setGenError] = useState('');
+  const [uploadingBg, setUploadingBg] = useState(false);
+  const [uploadError, setUploadError] = useState('');
   const [livePreviewUrl, setLivePreviewUrl] = useState('');
+  const fileInputRef = useRef(null);
 
   const isViewingCutoutOnly = !selectedPresetId && !selectedCustomId;
   const hasChosenBackdrop = Boolean(selectedPresetId || selectedCustomId);
@@ -90,7 +125,7 @@ export default function KioskBackdropStep({
 
   const activeStageLabel = useMemo(() => {
     if (selectedCustomId) {
-      return customBackdrops.find((c) => c.id === selectedCustomId)?.prompt || 'Custom AI Backdrop';
+      return customBackdrops.find((c) => c.id === selectedCustomId)?.name || 'Custom Backdrop';
     }
     if (selectedPresetId) {
       const found = READY_BACKDROPS.find((b) => b.id === selectedPresetId);
@@ -99,37 +134,39 @@ export default function KioskBackdropStep({
     return t.viewCutoutBtn || 'Removed BG Cutout';
   }, [selectedCustomId, customBackdrops, selectedPresetId, lang, t]);
 
-  const handleGenerateCustom = async (e) => {
-    e.preventDefault();
-    if (!prompt.trim() || prompt.trim().length < 3) return;
-    setGenerating(true);
-    setGenError('');
+  const handleBackdropFilesSelected = async (e) => {
+    const files = Array.from(e.target.files || []);
+    if (!files.length) return;
+    setUploadingBg(true);
+    setUploadError('');
+
     try {
-      const { orientation } = getPrintCanvasDimensions(event);
-      const res = await generateCustomAiBackdrop(accessToken, {
-        prompt: prompt.trim(),
-        style: selectedStyle,
-        orientation,
-      });
-      const item = {
-        id: `custom-${Date.now()}`,
-        prompt: prompt.trim(),
-        dataUrl: res.dataUrl,
-        provider: res.provider,
-      };
-      onAddCustomBackdrop(item);
-      setShowCustomCreator(false);
-      setPrompt('');
+      const added = [];
+      for (let i = 0; i < files.length; i += 1) {
+        const f = files[i];
+        // eslint-disable-next-line no-await-in-loop
+        const dataUrl = await fileToOptimizedBackdropDataUrl(f);
+        const cleanName = f.name.replace(/\.[^.]+$/, '').slice(0, 40) || 'Custom Backdrop';
+        added.push({
+          id: `custom-${Date.now()}-${i}`,
+          name: cleanName,
+          dataUrl,
+        });
+      }
+      if (added.length > 0) {
+        onAddCustomBackdrops(added);
+      }
     } catch (err) {
-      setGenError(err.message || 'Could not generate custom backdrop.');
+      setUploadError(err?.message || 'Failed to load backdrop image.');
     } finally {
-      setGenerating(false);
+      setUploadingBg(false);
+      if (fileInputRef.current) fileInputRef.current.value = '';
     }
   };
 
   return (
     <div className="w-full max-w-7xl mx-auto flex flex-col gap-4">
-      {/* Top Studio Title & Custom AI Trigger */}
+      {/* Top Studio Title & 1-Click Upload Custom Backdrop Trigger */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <div className="flex flex-wrap items-center gap-2.5">
@@ -142,70 +179,30 @@ export default function KioskBackdropStep({
           <p className="text-xs sm:text-sm text-zinc-400 mt-0.5">{t.backdropSub}</p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setShowCustomCreator((v) => !v)}
-          className="h-10 px-4 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/50 text-amber-300 text-xs sm:text-sm font-semibold inline-flex items-center gap-2 transition"
-        >
-          <Wand2 className="w-4 h-4 text-amber-400" />
-          {t.customAiBtn}
-        </button>
+        <div>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            multiple
+            onChange={handleBackdropFilesSelected}
+            className="hidden"
+          />
+          <button
+            type="button"
+            disabled={uploadingBg}
+            onClick={() => fileInputRef.current?.click()}
+            className="h-11 px-4 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/50 text-amber-300 text-xs sm:text-sm font-semibold inline-flex items-center gap-2 transition disabled:opacity-50"
+          >
+            <Upload className="w-4 h-4 text-amber-400" />
+            {uploadingBg ? 'Loading Backdrop...' : t.uploadBackdropBtn}
+          </button>
+        </div>
       </div>
 
-      {/* Custom AI Backdrop Generator Drawer */}
-      {showCustomCreator && (
-        <form
-          onSubmit={handleGenerateCustom}
-          className="rounded-2xl bg-[#111113] border border-amber-500/40 p-4 space-y-3 shadow-xl"
-        >
-          <div className="flex flex-wrap items-center gap-2">
-            {CUSTOM_STYLE_CHIPS.map((chip) => (
-              <button
-                key={chip.id}
-                type="button"
-                onClick={() => setSelectedStyle(chip.id)}
-                className={`px-3 py-1.5 rounded-full text-xs font-medium border transition ${
-                  selectedStyle === chip.id
-                    ? 'bg-amber-500 text-zinc-950 border-amber-400 font-semibold'
-                    : 'bg-[#18181B] text-zinc-300 border-zinc-800 hover:border-zinc-700'
-                }`}
-              >
-                {chip.label[lang] || chip.label.en}
-              </button>
-            ))}
-          </div>
+      {uploadError && <p className="text-xs text-red-400">{uploadError}</p>}
 
-          <div className="flex flex-col sm:flex-row gap-2.5">
-            <input
-              type="text"
-              value={prompt}
-              onChange={(e) => setPrompt(e.target.value)}
-              maxLength={240}
-              placeholder={t.customPromptPlaceholder}
-              disabled={generating}
-              className="flex-1 h-11 px-4 rounded-xl bg-[#18181B] border border-zinc-700 text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:border-amber-500"
-            />
-            <button
-              type="submit"
-              disabled={generating || prompt.trim().length < 3}
-              className="h-11 px-5 rounded-xl studio-primary-btn text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 shrink-0 transition disabled:opacity-50"
-            >
-              <Sparkles className="w-4 h-4" />
-              {generating ? t.generatingBackdrop : t.generateBtn}
-            </button>
-          </div>
-
-          {generating && (
-            <div className="py-1 flex items-center gap-3 text-xs text-amber-300">
-              <CameraLoader size="sm" />
-              <span>{t.generatingBackdrop}</span>
-            </div>
-          )}
-          {genError && <p className="text-xs text-red-400">{genError}</p>}
-        </form>
-      )}
-
-      {/* Split Interactive Live Studio: Left = Live Subject Preview, Right = 20 Backdrops Picker */}
+      {/* Split Interactive Live Studio: Left = Live Subject Preview, Right = Uploaded & 20 Ready-Made Backdrops */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         {/* LEFT: LIVE PORTRAIT STAGE (Shows Removed-BG Cutout first, then swaps backdrops live!) */}
         <div className="lg:col-span-5 rounded-2xl bg-[#111113] border border-zinc-800 p-3.5 sm:p-4 flex flex-col items-center gap-3 shadow-2xl">
@@ -231,7 +228,7 @@ export default function KioskBackdropStep({
             {livePreviewUrl ? (
               <img
                 src={livePreviewUrl}
-                alt="Live AI Backdrop Try-On"
+                alt="Live Backdrop Try-On"
                 className="max-h-[48vh] w-auto object-contain transition-opacity duration-150"
               />
             ) : (
@@ -271,40 +268,57 @@ export default function KioskBackdropStep({
           </div>
         </div>
 
-        {/* RIGHT: CATEGORY FILTERS + CUSTOM & 20 READY-MADE BACKDROPS */}
+        {/* RIGHT: UPLOADED CUSTOM BACKDROPS + CATEGORY FILTERS + 20 READY-MADE BACKDROPS */}
         <div className="lg:col-span-7 flex flex-col gap-3">
-          {/* Custom Generated Backdrops Row (if any created in this session) */}
+          {/* Uploaded Custom Backdrops Row (Saved per Event!) */}
           {customBackdrops.length > 0 && (
             <div className="space-y-1.5">
               <div className="text-[11px] font-semibold uppercase tracking-wider text-amber-400">
-                Custom AI Backdrops
+                {t.uploadedBackdropsLabel || 'Uploaded Custom Backdrops'}
               </div>
-              <div className="grid grid-cols-3 sm:grid-cols-4 gap-2.5">
+              <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-2.5">
                 {customBackdrops.map((cb) => {
                   const active = selectedCustomId === cb.id;
                   return (
-                    <button
+                    <div
                       key={cb.id}
-                      type="button"
                       onClick={() => onSelectCustom(cb.id)}
-                      className={`group relative rounded-xl overflow-hidden aspect-[3/2] border-2 text-left transition ${
+                      role="button"
+                      tabIndex={0}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') onSelectCustom(cb.id);
+                      }}
+                      className={`group relative rounded-xl overflow-hidden aspect-[3/2] border-2 text-left cursor-pointer transition ${
                         active
                           ? 'border-amber-400 ring-2 ring-amber-500/40 scale-[1.01]'
                           : 'border-zinc-800 hover:border-zinc-600'
                       }`}
                     >
-                      <img src={cb.dataUrl} alt={cb.prompt} className="w-full h-full object-cover" />
+                      <img src={cb.dataUrl} alt={cb.name} className="w-full h-full object-cover" />
                       <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/50 to-transparent p-2">
                         <div className="text-[11px] font-semibold text-white truncate">
-                          {cb.prompt}
+                          {cb.name}
                         </div>
                       </div>
+
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onRemoveCustomBackdrop?.(cb.id);
+                        }}
+                        title="Remove uploaded backdrop"
+                        className="absolute top-1.5 left-1.5 w-5 h-5 rounded-full bg-black/75 hover:bg-red-600 text-zinc-200 flex items-center justify-center opacity-0 group-hover:opacity-100 transition"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+
                       {active && (
                         <span className="absolute top-1.5 right-1.5 w-5 h-5 rounded-full bg-amber-500 text-zinc-950 flex items-center justify-center shadow">
                           <Check className="w-3 h-3 stroke-[3]" />
                         </span>
                       )}
-                    </button>
+                    </div>
                   );
                 })}
               </div>

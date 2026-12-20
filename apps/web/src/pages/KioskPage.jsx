@@ -65,6 +65,33 @@ export default function KioskPage() {
   const [selectedCustomId, setSelectedCustomId] = useState(null);
   const [finalizingMaster, setFinalizingMaster] = useState(false);
 
+  // Load & persist uploaded custom backdrops per event in localStorage so every guest at the event can pick them!
+  useEffect(() => {
+    if (!eventId) return;
+    try {
+      const saved = localStorage.getItem(`agam_custom_bgs_${eventId}`);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) setCustomBackdrops(parsed);
+      }
+    } catch {
+      // Ignore malformed storage
+    }
+  }, [eventId]);
+
+  const persistCustomBackdrops = useCallback(
+    (nextList) => {
+      setCustomBackdrops(nextList);
+      if (!eventId) return;
+      try {
+        localStorage.setItem(`agam_custom_bgs_${eventId}`, JSON.stringify(nextList));
+      } catch {
+        // If browser storage quota is exceeded (many large HD files), keep them in memory for the session
+      }
+    },
+    [eventId]
+  );
+
   const [aiProgress, setAiProgress] = useState(0);
   const [aiStage, setAiStage] = useState('cutout'); // 'cutout' | 'done'
   const targetProgressRef = useRef(0);
@@ -754,7 +781,6 @@ export default function KioskPage() {
             studioName={studioName}
             groupType={groupType}
             cutoutDataUrl={cachedCutoutUrl}
-            accessToken={accessToken}
             selectedPresetId={selectedPresetId}
             customBackdrops={customBackdrops}
             selectedCustomId={selectedCustomId}
@@ -769,9 +795,17 @@ export default function KioskPage() {
             onSelectCustom={(customId) => {
               setSelectedCustomId(customId);
             }}
-            onAddCustomBackdrop={(item) => {
-              setCustomBackdrops((prev) => [item, ...prev]);
-              setSelectedCustomId(item.id);
+            onAddCustomBackdrops={(items) => {
+              const next = [...items, ...customBackdrops];
+              persistCustomBackdrops(next);
+              setSelectedCustomId(items[0].id);
+            }}
+            onRemoveCustomBackdrop={(removeId) => {
+              const next = customBackdrops.filter((c) => c.id !== removeId);
+              persistCustomBackdrops(next);
+              if (selectedCustomId === removeId) {
+                setSelectedCustomId(null);
+              }
             }}
             onFinalize={handleFinalizeBackdrop}
             onRetake={() => setStep(5)}
